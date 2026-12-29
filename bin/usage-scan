@@ -1,0 +1,303 @@
+#!/usr/bin/python3
+"""Token history per day and model for the Usage page, from Omarchy's own collectors.
+
+  usage-scan              scan every agent, update the saved history, print the page's data
+  usage-scan --saved      print the page's data from the saved history, without scanning
+  usage-scan --agent ID   one agent's scan (what the first form runs, read-only and offline)
+
+Only the state folder is written, and only with days, model names, counts, and short hashes of session ids,
+so a session used on two days counts once. The collectors' own cache is thrown away with the sandbox.
+"""
+import datetime, fcntl, hashlib, importlib.machinery, importlib.util, json, os, re, subprocess, sys, time
+from pathlib import Path
+
+ROOT = os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy"
+HERE = Path(__file__).resolve().parent.parent
+STATE = Path(os.environ.get("USAGE_STATE") or Path.home() / ".local/state/agents-usage")
+AGENTS = {"claude": "Claude", "codex": "Codex", "agy": "Gemini", "local": "Local"}
+PRICES = json.loads((HERE / "prices.json").read_text())
+# Prices of one's own, in the same form. They win over the list above, which an update of the plugin replaces.
+OWN = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "agents-usage/prices.json"
+
+
+def with_own(prices, own):
+  """The list with someone's own prices and rate. Whole models are replaced, never parts of one."""
+  out = dict(prices, **{key: own[key] for key in ("eur_per_usd",) if key in own})
+  for key in ("models", "local"): out[key] = {**prices[key], **own.get(key, {})}
+  return out
+
+
+try: PRICES = with_own(PRICES, json.loads(OWN.read_text()))
+except FileNotFoundError: pass
+except (ValueError, TypeError, AttributeError, OSError) as error: print(f"{OWN} is left out, it can't be read: {error}", file=sys.stderr)
+
+
+# ---------------------------------------------------------------- prices
+
+def base_name(model):
+  """The name a price list knows: without a date or a thinking level."""
+  name = re.sub(r"-20\d{6}$", "", model)
+  return name if name in PRICES["models"] else re.sub(r"-(minimal|low|medium|high|xhigh|max)$", "", name)
+
+
+def price_of(agent, model):
+  return PRICES["local"].get(model) if agent == "local" else PRICES["models"].get(base_name(model))
+
+
+def dollars(price, tokens):
+  """Cost of [input, output, read, write] and of the same four from long requests."""
+  if not price:
+    return None
+  if tokens[3] and "write" not in price or tokens[7] and "write" not in price.get("long", price):
+    return None
+  def part(p, four):
+    return [n * p.get(k, 0) / 1e6 for n, k in zip(four, ("input", "output", "read", "write"))]
+  short, long = part(price, tokens[:4]), part(price.get("long", price), tokens[4:])
+  return [round(a + b, 8) for a, b in zip(short, long)]
+
+
+def long_extra(price, tokens):
+  """The part of that cost that is only the higher price of long requests, one number per kind."""
+  cost = dollars(price, tokens)
+  return [0, 0, 0, 0] if cost is None else [round(a - b, 8) for a, b in zip(cost, dollars(dict(price, long=price), tokens))]
+
+
+# ---------------------------------------------------------------- one agent
+
+def scan_agent(agent):
+  import socket
+  def closed(*a, **k): raise OSError("no network here")
+  socket.socket.connect = closed
+  sys.dont_write_bytecode = True
+  sys.path.insert(0, ROOT + "/shell/plugins/agents")
+  import collectors
+  days = {}
+
+  def seen(day, session, prompts):
+    key = hashlib.sha256(str(session).encode()).hexdigest()[:10]
+    entry = days.setdefault(day, {}).setdefault(key, {"models": {}, "prompts": 0})
+    entry["prompts"] += prompts
+    return entry["models"]
+
+  stats = collectors.Stats
+  add, add_prompts, add_row = stats.add, stats.add_prompts, stats.add_row
+  # Whether the row being added is a long request; None for totals, whose long part long_codex has.
+  row_long = [None]
+  long_codex = {}
+
+  def on_add(self, day, session, model, input_tokens, output_tokens, cache_read, cache_write, prompts=1, cost=0.0):
+    four = (input_tokens, output_tokens, cache_read, cache_write)
+    if day and (any(four) or prompts > 0):
+      models = seen(day, session, prompts)
+      if any(four):
+        queue = long_codex.get((session, day, model)) if row_long[0] is None else None
+        long = four if row_long[0] else queue.pop(0) if queue else [0] * 4
+        kept = models.setdefault(model, [0] * 8)
+        for i, n in enumerate(four):
+          kept[i] += n - min(n, long[i])
+          kept[i + 4] += min(n, long[i])
+    return add(self, day, session, model, input_tokens, output_tokens, cache_read, cache_write, prompts, cost)
+
+  def on_prompts(self, day, session, count=1):
+    if day: seen(day, session, count)
+    return add_prompts(self, day, session, count)
+
+  # A row is one request, so its prompt length says which price applies.
+  def on_row(self, row, model):
+    price = price_of(agent, model) or {}
+    row_long[0] = row.input_tokens + row.cache_read + row.cache_write > price.get("long_over", float("inf"))
+    try: return add_row(self, row, model)
+    finally: row_long[0] = None
+
+  stats.add, stats.add_prompts, stats.add_row = on_add, on_prompts, on_row
+  # Omarchy reads Codex's sessions a month back; this page wants them all.
+  collectors.CODEX_WINDOW_DAYS = 100000
+  found = {}
+
+  class Done(Exception): pass
+
+  def once(agent_id, sources, max_age, scan, match=None, with_complete=False):
+    found["stats"], found["complete"] = scan()
+    raise Done
+
+  collectors.cached_scan = once
+  loader = importlib.machinery.SourceFileLoader("collector_" + agent, f"{ROOT}/bin/omarchy-agent-usage-{agent}")
+  module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+  loader.exec_module(module)
+  if agent == "codex":
+    rollouts = module.codex_rollouts
+    def all_rollouts(*args, **kwargs):
+      records, complete = rollouts(*args, **kwargs)
+      # One entry for each total the collector is about to add, in its order.
+      for path, record in records.items():
+        if record["provider"] not in ("", module.NATIVE_PROVIDER): continue
+        long = long_requests(collectors, Path(path))
+        for day, models in record["days"].items():
+          for model, totals in models.items():
+            if any(totals[:4]): long_codex.setdefault((record["session"], day, model), []).append(long.get((day, model), [0] * 4))
+      return records, complete
+    module.codex_rollouts = all_rollouts
+  sys.argv = [agent, "--limits-only"]
+  out, sys.stdout = sys.stdout, sys.stderr
+  try: module.main()
+  except Done: pass
+  finally: sys.stdout = out
+  if "stats" not in found:
+    raise SystemExit(f"{agent}: the collector no longer scans the way this expects")
+
+  if agent == "claude": prompt_only_days(collectors, module, days, seen)
+  lifetime = found["stats"].get("modelUsage") or {}
+  print(json.dumps({"agent": agent, "complete": bool(found["complete"]), "lifetime": lifetime,
+    "days": dict(sorted(days.items()))}))
+
+
+def long_requests(collectors, path):
+  """{(day, model): the part of a Codex session's tokens spent by requests over their model's long-prompt limit, which its
+  collector adds into the day's totals}. Repeated lines are skipped the way read_codex_rollout() does."""
+  obj, count = collectors.obj, collectors.token_count
+  found, model, before, records, seen = {}, "codex", None, False, set()
+  fields = ("input_tokens", "output_tokens", "cached_input_tokens", "cache_write_input_tokens")
+  with collectors._codex_open(path) as handle:
+    for raw in handle:
+      if not any(mark in raw for mark in (b'"token_count"', b'"token_usage_record"', b'"turn_context"', b'"thread_settings_applied"')): continue
+      try: entry = obj(json.loads(raw))
+      except (ValueError, RecursionError): continue
+      payload = obj(entry.get("payload"))
+      if entry.get("type") == "turn_context": model = str(payload.get("model") or payload.get("model_slug") or model)
+      model = collectors._codex_settings_model(entry) or model
+      if entry.get("type") == "token_usage_record":
+        records = True
+        usage, key = obj(payload.get("usage")), json.dumps([payload.get("response_id"), payload.get("thread_token_usage")], sort_keys=True)
+        if key in seen: continue
+        seen.add(key)
+      elif not records:
+        payload = payload or entry
+        if entry.get("type") == "response_item": payload = obj(payload.get("payload")) or payload
+        if payload.get("type") != "token_count": continue
+        info = obj(payload.get("info"))
+        usage, total = obj(info.get("last_token_usage")), info.get("total_token_usage")
+        if not any(count(usage.get(k)) for k in fields) or total and total == before: continue
+        before = total or before
+      else: continue
+      whole, output, read, write = (count(usage.get(k)) for k in fields)
+      if whole <= (price_of("codex", model) or {}).get("long_over", float("inf")): continue
+      day = collectors.local_day(entry.get("timestamp") or path.stat().st_mtime)
+      sums = found.setdefault((day, model), [0] * 4)
+      for i, n in enumerate((max(0, whole - read - write), output, read, write)): sums[i] += n
+  return found
+
+
+def prompt_only_days(collectors, module, days, seen):
+  """Days whose sessions Claude Code has deleted still have their prompts in its history: counted with no tokens."""
+  known = set(days)
+  try: lines = (collectors.claude_code_dir() / "history.jsonl").read_text(errors="replace").splitlines()
+  except OSError: return
+  for line in lines:
+    try:
+      entry = json.loads(line)
+      day = time.strftime("%Y-%m-%d", time.localtime(entry["timestamp"] / 1000))
+    except (ValueError, KeyError, TypeError): continue
+    if day not in known and module.history_prompt(entry.get("display")): seen(day, entry.get("sessionId"), 1)
+
+
+# ---------------------------------------------------------------- history
+
+def merge(saved, scan):
+  """What a scan adds to the saved history. Agents delete whole sessions, so each session's day keeps its
+  larger count, whole: a deleted session stays, and one whose model was renamed isn't counted twice. A scan
+  that couldn't read everything doesn't touch a day that was once read in full."""
+  def tokens(session): return sum(map(sum, session["models"].values()))
+  days = dict(saved)
+  for day, new in scan["days"].items():
+    old = days.get(day, {"sessions": {}, "complete": False})
+    if old["complete"] and not scan["complete"]: continue
+    sessions = dict(old["sessions"])
+    # Only prompts are left of a day saved with its tokens: the same prompts, maybe under another session id.
+    leftovers = any(map(tokens, sessions.values())) and not any(map(tokens, new.values()))
+    for key, found in new.items():
+      had = sessions.get(key)
+      if had: sessions[key] = {"models": max(found, had, key=tokens)["models"], "prompts": max(found["prompts"], had["prompts"])}
+      elif not leftovers: sessions[key] = found
+    days[day] = {"sessions": sessions, "complete": scan["complete"]}
+  return days
+
+
+def saved_history(agent):
+  """The saved days, {} before the first scan. A file that can't be read raises: it is never started over."""
+  path = STATE / f"{agent}.json"
+  if not path.exists(): return {"days": {}, "complete": True}
+  value = json.loads(path.read_text())
+  if value.get("version") != 1: raise ValueError(f"{path}: unknown version")
+  return value
+
+
+def write(path, value):
+  part = path.with_suffix(".part")
+  with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle: json.dump(value, handle, separators=(",", ":"))
+  os.replace(part, path)
+
+
+def sandboxed(agent):
+  """The whole disk read-only and no network. Gemini's database can't be read without a scratch file beside
+  it, so its folder gets a layer whose writes are thrown away."""
+  gemini = Path.home() / ".gemini"
+  layer = ["--overlay-src", str(gemini), "--tmp-overlay", str(gemini)] if agent == "agy" and gemini.is_dir() else []
+  return ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--ro-bind", str(HERE), str(HERE),
+    *layer, "--unshare-net", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--new-session", "--setenv", "XDG_CACHE_HOME", "/tmp/cache", "--setenv", "USAGE_SANDBOX", "1",
+    "/usr/bin/python3", str(Path(__file__).resolve()), "--agent", agent]
+
+
+def scan_all():
+  running = {a: subprocess.Popen(sandboxed(a), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) for a in AGENTS}
+  problems = {}
+  for agent, process in running.items():
+    try:
+      scan = json.loads(process.communicate(timeout=120)[0])
+      if process.returncode: raise ValueError
+      saved = saved_history(agent)
+    except (ValueError, OSError, subprocess.TimeoutExpired):
+      process.kill()
+      problems[agent] = "failed"
+      continue
+    write(STATE / f"{agent}.json", {"version": 1, "days": merge(saved["days"], scan), "complete": scan["complete"]})
+  return problems
+
+
+# ---------------------------------------------------------------- the page
+
+def page(problems):
+  rows, activity, models, agents = [], [], {}, []
+  for agent, name in AGENTS.items():
+    failed = agent in problems
+    try: saved = saved_history(agent)
+    except (ValueError, OSError): saved, failed = {"days": {}, "complete": False}, True
+    if not saved["days"] and not failed: continue
+    agents.append({"id": agent, "name": name, "complete": saved["complete"], "failed": failed})
+    for day, entry in sorted(saved["days"].items()):
+      activity.append([day, agent, sum(s["prompts"] for s in entry["sessions"].values()), sorted(entry["sessions"])])
+      merged = {}
+      for session in entry["sessions"].values():
+        for model, eight in session["models"].items():
+          shown = model if agent == "local" else base_name(model)
+          merged[shown] = [a + b for a, b in zip(merged.get(shown, [0] * 8), eight)]
+      for model, eight in merged.items():
+        price = price_of(agent, model)
+        rows.append([day, agent, model, [eight[i] + eight[i + 4] for i in range(4)], dollars(price, eight), long_extra(price, eight)])
+        models[agent + "/" + model] = {"local": agent == "local", "as": (price or {}).get("as", ""), "exact": (price or {}).get("exact", True)}
+  return {"version": 1, "today": datetime.date.today().isoformat(), "scannedAt": int(time.time()), "agents": agents, "rows": rows,
+    "activity": activity, "models": models, "pricesReadOn": PRICES["read_on"], "eurPerUsd": PRICES.get("eur_per_usd")}
+
+
+def main():
+  if sys.argv[1:2] == ["--agent"]:
+    if os.environ.get("USAGE_SANDBOX") != "1": os.execvp("bwrap", sandboxed(sys.argv[2]))
+    return scan_agent(sys.argv[2])
+  STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+  if sys.argv[1:] == ["--saved"]: return print(json.dumps(page({}), separators=(",", ":")))
+  with open(STATE / "lock", "w") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    print(json.dumps(page(scan_all()), separators=(",", ":")))
+
+
+if __name__ == "__main__":
+  main()

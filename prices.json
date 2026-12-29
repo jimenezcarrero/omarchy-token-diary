@@ -1,0 +1,194 @@
+{
+ "_": "US dollars per million tokens, standard price, read from the makers' own pages. Edit by hand. 'long' prices apply to a whole request above long_over prompt tokens. Claude cache writes use the 1-hour price (Haiku 5.5: 5-minute), as Claude Code does. OpenAI cache writes use the 30-minute price, where recorded.",
+ "read_on": "2026-12-27",
+ "eur_per_usd": null,
+ "eur_read_on": null,
+ "sources": {
+  "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing",
+  "openai": "https://developers.openai.com/api/docs/pricing.md",
+  "google": "https://aistudio.google.com/docs/pricing",
+  "alibaba": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b",
+  "thinkingmachines": "https://thinkingmachines.ai/tinker/pricing/"
+ },
+ "models": {
+  "claude-fable-5-2": {
+   "input": 8,
+   "read": 0.2,
+   "output": 40,
+   "write": 16
+  },
+  "claude-opus-5-6": {
+   "input": 4,
+   "read": 0.2,
+   "output": 20,
+   "write": 8
+  },
+  "claude-opus-5-5": {
+   "input": 4,
+   "read": 0.2,
+   "output": 20,
+   "write": 8
+  },
+  "claude-opus-5": {
+   "input": 5,
+   "read": 0.5,
+   "output": 25,
+   "write": 10
+  },
+  "claude-sonnet-5-6": {
+   "input": 2,
+   "read": 0.1,
+   "output": 10,
+   "write": 4
+  },
+  "claude-haiku-5-5": {
+   "input": 0.1,
+   "read": 0.01,
+   "output": 0.5,
+   "long_over": 100000,
+   "long": {
+    "input": 0.5,
+    "read": 0.05,
+    "output": 2.5,
+    "write": 0.625
+   },
+   "write": 0.125
+  },
+  "claude-haiku-4-5": {
+   "input": 1,
+   "read": 0.1,
+   "output": 5,
+   "write": 2
+  },
+  "gpt-6.3-astra": {
+   "input": 8,
+   "read": 0.4,
+   "output": 40,
+   "long_over": 272000,
+   "long": {
+    "input": 16,
+    "read": 0.8,
+    "output": 60
+   },
+   "write": 10
+  },
+  "gpt-6.2-astra": {
+   "input": 8,
+   "read": 0.4,
+   "output": 40,
+   "long_over": 272000,
+   "long": {
+    "input": 16,
+    "read": 0.8,
+    "output": 60
+   },
+   "write": 10
+  },
+  "gpt-6.2-sol": {
+   "input": 2,
+   "read": 0.1,
+   "output": 10,
+   "long_over": 272000,
+   "long": {
+    "input": 4,
+    "read": 0.2,
+    "output": 15
+   },
+   "write": 2.5
+  },
+  "gpt-6.1-sol": {
+   "input": 2,
+   "read": 0.1,
+   "output": 10,
+   "long_over": 272000,
+   "long": {
+    "input": 4,
+    "read": 0.2,
+    "output": 15
+   },
+   "write": 2.5
+  },
+  "gpt-6.1-terra": {
+   "input": 1,
+   "read": 0.05,
+   "output": 5,
+   "long_over": 272000,
+   "long": {
+    "input": 2,
+    "read": 0.1,
+    "output": 7.5
+   },
+   "write": 1.25
+  },
+  "gpt-6-astra": {
+   "input": 10,
+   "read": 1,
+   "output": 50,
+   "long_over": 272000,
+   "long": {
+    "input": 20,
+    "read": 2,
+    "output": 75
+   },
+   "write": 12.5
+  },
+  "gpt-5.5": {
+   "input": 5,
+   "read": 0.5,
+   "output": 30,
+   "long_over": 272000,
+   "long": {
+    "input": 10,
+    "read": 1,
+    "output": 45
+   }
+  },
+  "gpt-6-luna": {
+   "input": 0.1,
+   "read": 0.01,
+   "output": 0.5,
+   "write": 0.125,
+   "long_over": 272000,
+   "long": {
+    "input": 0.2,
+    "read": 0.02,
+    "output": 0.75,
+    "write": 0.25
+   }
+  },
+  "gemini-4-hydrogen": {
+   "input": 1.5,
+   "read": 0.075,
+   "output": 7.5
+  },
+  "gemini-helium": {
+   "input": 1.5,
+   "read": 0.075,
+   "output": 7.5
+  },
+  "gpt-6-sol": {
+   "input": 2,
+   "read": 0.2,
+   "output": 10,
+   "write": 2.5,
+   "long_over": 272000,
+   "long": {
+    "input": 4,
+    "read": 0.4,
+    "output": 15,
+    "write": 5
+   }
+  }
+ },
+ "local": {
+  "_": "What the same tokens would have cost from the maker's API. 'as' names the model priced; exact=false when the local one is a fine-tune of it.",
+  "inkling-2-mini-llamacpp": {
+   "as": "Inkling 2 Mini",
+   "exact": true,
+   "input": 0.15,
+   "read": 0.015,
+   "output": 0.5,
+   "write": 0.15
+  }
+ }
+}

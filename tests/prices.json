@@ -1,0 +1,12 @@
+{
+  "local": {
+    "my-swift-qwen4": {
+      "as": "Qwen4 35B-A3B",
+      "exact": false,
+      "input": 0.06,
+      "read": 0.003,
+      "output": 0.36,
+      "write": 0.075
+    }
+  }
+}

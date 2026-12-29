@@ -1,0 +1,45 @@
+#!/bin/bash
+# Runs Omarchy's installed shell with this plugin in a hidden session and takes pictures. The disk is
+# read-only, there is no network, the message buses are private and the home folder is thrown away, so nothing
+# reaches the desktop in use. Usage: real-shell.sh <out-dir> [theme]
+set -eu
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); out=$(realpath -m "$1"); theme=${2:-}
+work=$(mktemp -d "${TMPDIR:-/tmp}/usage-real.XXXX"); home=$work/home; mkdir -p "$out" "$home/.config/omarchy/plugins" "$home/.local/state/omarchy/agents"
+p="$home/.config/omarchy/plugins/jimenezcarrero.agents-usage"; mkdir -p "$p"; cp -r "$here"/{bin,i18n,*.qml,*.js,*.json} "$p/"
+python3 "$here/tests/sample.py" "$home/.local/state/agents-usage"
+cp -rL ~/.local/state/omarchy/current "$home/.local/state/omarchy/"
+cp -r ~/.local/state/omarchy/agents/usage "$home/.local/state/omarchy/agents/"
+if [[ -n $theme ]]; then rm -f "$home/.local/state/omarchy/current/theme/shell.toml"; cp /usr/share/omarchy/themes/"$theme"/*.toml "$home/.local/state/omarchy/current/theme/"; fi
+echo '{"version":1,"bar":{"layout":{"left":[],"center":[{"id":"omarchy.clock"}],"right":[{"id":"jimenezcarrero.agents-usage"}]}},"plugins":[]}' >"$home/.config/omarchy/shell.json"
+cat >"$work/inner.sh" <<'I'
+#!/bin/bash
+cfg=/usr/share/omarchy/shell
+call() { echo "CALL $* -> $(timeout 5 qs ipc -n -p $cfg call -- "$@" 2>&1 | head -3)"; }
+quickshell -p $cfg --no-color >"$OUT/shell.log" 2>&1 & shell=$!
+for _ in {1..60}; do qs ipc -n -p $cfg show 2>/dev/null | grep -q jimenezcarrero.agents-usage && break; sleep 0.25; done
+qs ipc -n -p $cfg show 2>/dev/null | grep -i "agents"
+hyprctl dismissnotify >/dev/null 2>&1
+state() { echo "STATE $1: $(hyprctl -j layers | jq -c '[.. | objects | select(.namespace? and .w > 0 and .h > 0) | [.namespace, .w, .h]]')"; }
+call shell summon jimenezcarrero.agents-usage "{}"; sleep 2.5; grim "$OUT/1-menu.png"
+hyprctl dispatch "hl.dsp.cursor.move({ x = ${CLICK_X:-0}, y = ${CLICK_Y:-0} })" >/dev/null; sleep 0.5; grim "$OUT/2-hover.png"
+call jimenezcarrero.agents-usage open; sleep 1.5
+wtype -k Left; sleep 0.2; wtype -k Left; sleep 0.2; wtype -k Return; sleep 0.8; grim "$OUT/3-one-day.png"
+wtype -k Escape; sleep 0.6; grim "$OUT/4-after-esc.png"
+wtype l; wtype a; wtype a; sleep 0.3; wtype v; wtype v; sleep 0.3; wtype t; sleep 0.8; grim "$OUT/4b-keys.png"
+wtype -k Escape; sleep 1.5; grim "$OUT/5-back-in-menu.png"
+call jimenezcarrero.agents-usage open; sleep 0.8; wtype aaa; sleep 0.2; wtype tttt; sleep 0.2; wtype vv; sleep 0.2; wtype g; sleep 0.8; grim "$OUT/7-models-keys.png"
+wtype -k Left; sleep 0.2; wtype -k Left; sleep 0.2; for _ in {1..20}; do wtype -k Down; done; sleep 0.4; grim "$OUT/7b-down.png"; wtype -k Return; sleep 0.8; wtype -k Home; sleep 0.4; grim "$OUT/8-model-and-day.png"; wtype -k Next; sleep 0.4; grim "$OUT/8b-pagedown.png"
+wtype -k Escape; sleep 0.3; wtype -k Escape; sleep 0.3; wtype -k Escape; sleep 0.3; wtype -k Escape; sleep 0.8; grim "$OUT/6-closed.png"
+# Themes switched the way omarchy-theme-set does it, with the page open. THEMES="a b" to choose.
+[[ -z ${THEMES:-} ]] || { call jimenezcarrero.agents-usage open; sleep 1; wtype aaa; sleep 0.3; wtype ttt; sleep 0.5; }
+for name in ${THEMES:-}; do
+  timeout 5 qs ipc -n -p $cfg call -- shell applyTheme "$(base64 -w0 "/usr/share/omarchy/themes/$name/colors.toml")" "" >/dev/null; sleep 1.2; grim "$OUT/theme-$name.png"
+done
+kill $shell
+I
+chmod +x "$work/inner.sh"
+cd "${OMARCHY_REPO:?a checkout of omacom/omarchy, for its hidden session}"
+env -u USAGE_STATE HOME="$home" XDG_STATE_HOME= XDG_CONFIG_HOME= XDG_CACHE_HOME= XDG_DATA_HOME= OUT="$out" OMARCHY_PATH=/usr/share/omarchy PATH="/usr/share/omarchy/bin:$PATH" \
+  timeout 80 ./test/headless timeout 60 bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp --bind "$work" "$work" --bind "$out" "$out" --ro-bind "$home/.local/state/omarchy/agents/usage" "$home/.local/state/omarchy/agents/usage" --tmpfs /run/dbus --unshare-net --unshare-pid --die-with-parent \
+  dbus-run-session -- "$work/inner.sh" 2>&1 | tail -20
+grep -E "WARN|ERROR" "$out/shell.log" | grep -iE "usage|Model.js|Entry" | sort | uniq -c | head -20 || true

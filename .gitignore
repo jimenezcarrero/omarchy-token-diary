@@ -1,0 +1,9 @@
+# Real usage data and pictures of it never belong here
+state/
+page.json
+shots/
+final/
+*.png
+!pictures/*.png
+__pycache__/
+*draft*
