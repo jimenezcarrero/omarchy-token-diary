@@ -44,7 +44,7 @@
   "incomplete": "%1: some history couldn't be read",
   "failedAgent": "%1: couldn't be counted now, showing what was saved",
   "unpriced": "Not in the cost, price unknown: %1",
-  "note": "≈ What these tokens would cost at the makers' prices of %1, not what you paid. OpenAI cache writes aren't recorded, so the real figure would be somewhat higher.",
+  "note": "≈ What these tokens would cost at the makers' prices of %1, not what you paid. OpenAI's record can lack cache writes, so the real figure may be somewhat higher.",
   "kinds.savedKinds": "Saved",
   "kind.shareSaved": "%1 tokens, %2 saved",
   "keys": "Arrows and Enter for a square, Page Up and Down, G days, models or trend, B timeline or breakdown, P values or share, S next column to sort by, Shift+S turn the order round, V measure, X without re-read, A agent, T time, M model, R count again, C customise, 0 reset filters, Esc back",

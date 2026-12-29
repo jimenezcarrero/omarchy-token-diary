@@ -14,7 +14,7 @@ A plugin for the [Omarchy](https://omarchy.org) bar. It is Omarchy's own agents 
 - **Days, Models or Trend,** and a table of models you can sort by any column, as values or as shares.
 - **Local models:** what the same tokens would have cost from the maker, shown as money saved and never mixed with the cost.
 
-The cost is an estimate of what the API would charge, **not what you paid**. With a subscription you paid the subscription. OpenAI's cache writes aren't recorded, so the real figure would be somewhat higher.
+The cost is an estimate of what the API would charge, **not what you paid**. With a subscription you paid the subscription. OpenAI's record can lack cache writes, so the real figure may be somewhat higher.
 
 | Breakdown | Trend |
 |---|---|
@@ -78,14 +78,15 @@ Your own prices go in `~/.config/agents-usage/prices.json`. They win over the pl
 }
 ```
 
+- An entry replaces the plugin's whole entry for that model, so give `input`, `output` and `read`, and `write` if it has one. An incomplete entry is left out.
 - `eur_per_usd` shows euros instead of dollars.
 - `local` prices a local model by its Omarchy recipe name. `as` is the model whose price it takes; `exact` is `false` for a fine-tune of it.
 
 ## What it reads and saves
 
-- **It reads** the session files the agents keep on your computer, with Omarchy's own collectors. That happens in a sandbox: the disk is read-only and there is no network. It counts only when the page is opened, or when you press R.
+- **The count reads** the session files the agents keep on your computer, with Omarchy's own collectors. That happens in a sandbox: the disk is read-only and there is no network. It counts only when the page is opened, or when you press R.
 - **It saves** days, model names, counts and short hashes of session ids in `~/.local/state/agents-usage/`. Never prompts, answers, file names or project names. The history stays when an agent deletes its old sessions.
-- **It sends nothing** anywhere.
+- **The count and the page send nothing** anywhere. The menu around them is Omarchy's own and does what it always does, such as asking the providers for your limits.
 
 ## For developers
 

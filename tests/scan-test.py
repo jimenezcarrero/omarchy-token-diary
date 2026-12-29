@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """The counting script's own logic: prices, long requests, and what a new scan may replace."""
-import importlib.machinery, importlib.util, os, sys, tempfile
+import contextlib, importlib.machinery, importlib.util, io, os, sys, tempfile
 sys.dont_write_bytecode = True
 os.environ["USAGE_STATE"] = tempfile.mkdtemp()
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../bin/usage-scan")
@@ -26,8 +26,13 @@ assert total(merged(saved(False, a=one(100)), a=one(150))) == 150
 
 # One's own prices win, whole models at a time, and leave the list itself alone.
 shared = {"models": {"a": {"input": 1, "write": 2}, "b": {"input": 3}}, "local": {}, "eur_per_usd": None}
-mine = scan.with_own(shared, {"models": {"a": {"input": 9}}, "local": {"x": {"input": 5}}, "eur_per_usd": 0.9, "other": 1})
-assert mine == {"models": {"a": {"input": 9}, "b": {"input": 3}}, "local": {"x": {"input": 5}}, "eur_per_usd": 0.9}
+full = {"input": 9, "output": 8, "read": 0}
+mine = scan.with_own(shared, {"models": {"a": full}, "local": {"x": full}, "eur_per_usd": 0.9, "other": 1})
+assert mine == {"models": {"a": full, "b": {"input": 3}}, "local": {"x": full}, "eur_per_usd": 0.9}
+# An entry that isn't complete, or isn't numbers, is left out instead of making something free or failing.
+for bad in ({"input": 9}, dict(full, input="9"), dict(full, read=-1), dict(full, output=True), dict(full, long={"input": 1}, long_over=5), 7):
+  with contextlib.redirect_stderr(io.StringIO()) as said: assert scan.with_own(shared, {"models": {"a": bad}, "eur_per_usd": "1"}) == shared
+  assert "prices: a" in said.getvalue()
 assert shared["models"]["a"] == {"input": 1, "write": 2} and scan.with_own(shared, {}) == shared
 
 # Long Codex requests, in each form its files have used; a repeated line counts once, a short request not at all.

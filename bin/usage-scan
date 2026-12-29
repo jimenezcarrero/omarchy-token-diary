@@ -21,9 +21,19 @@ OWN = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "agen
 
 
 def with_own(prices, own):
-  """The list with someone's own prices and rate. Whole models are replaced, never parts of one."""
-  out = dict(prices, **{key: own[key] for key in ("eur_per_usd",) if key in own})
-  for key in ("models", "local"): out[key] = {**prices[key], **own.get(key, {})}
+  """The list with someone's own prices and rate. Whole models are replaced, never parts of one; an entry that
+  isn't complete is named and left out, so nothing becomes free by mistake."""
+  def number(n): return type(n) in (int, float) and 0 <= n < float("inf")
+  def whole(p): return isinstance(p, dict) and all(number(p.get(k)) for k in ("input", "output", "read")) and number(p.get("write", 0))
+  def good(p): return whole(p) and ("long_over" not in p and "long" not in p or number(p.get("long_over")) and whole(p.get("long")))
+  out, rate = dict(prices), own.get("eur_per_usd")
+  if number(rate) and rate: out["eur_per_usd"] = rate
+  elif rate is not None: print("Left out of your prices: eur_per_usd", file=sys.stderr)
+  for key in ("models", "local"):
+    mine = own.get(key, {})
+    for name in mine:
+      if not good(mine[name]): print(f"Left out of your prices: {name}", file=sys.stderr)
+    out[key] = {**prices[key], **{name: price for name, price in mine.items() if good(price)}}
   return out
 
 
