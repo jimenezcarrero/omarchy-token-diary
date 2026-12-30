@@ -133,11 +133,12 @@
   "counting": "Counting…",
   "counted": "Counted at %1. Count again",
   "week": "Week",
-  "busiest": "Busiest: %1, %2",
+  "busiest": "Busiest day: %1, %2",
   "table": "Models",
   "complete.priceNot": "Price known for %1 of the tokens, not for %2",
   "help.month.key": "Shift+Enter",
-  "help.month": "choose its month",
+  "help.month": "choose its month, or its last one",
   "help.week.key": "W",
-  "help.week": "choose its week"
+  "help.week": "choose its week, or its last one",
+  "complete.whose": "%1: %2"
 }

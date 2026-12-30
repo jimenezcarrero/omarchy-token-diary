@@ -70,12 +70,18 @@ exact(priced.filter(m => m.local).concat({ local: true, tokens: [0, 0, 0, 0], co
 const whole = M.calendar(page, { agent: "", model: "" }, "tokens")
 exact([M.weeks(whole).length, M.weeks(whole).every((w, i) => w.day === whole[7 * i].day && w.value === whole.slice(7 * i, 7 * i + 7).reduce((t, c) => t + c.value, 0)), M.weeks(whole).slice(-1)[0].to], [53, true, page.today])
 exact([M.around("2026-03-01", false), M.around("2026-03-02", false), M.around("2026-02-10", true)], [{ from: "2026-02-23", to: "2026-03-01" }, { from: "2026-03-02", to: "2026-03-08" }, { from: "2026-02-01", to: "2026-02-28" }])
-// Quiet text can be read in the themes where 62% of the main colour couldn't: Catppuccin Latte, Rose Pine, Kanagawa.
+// Used only without a price is unknown, not free. One model's missing days are its agent's.
+const mixed = { today: "2026-12-30", models: {}, activity: [["2026-12-30", "claude", 3, ["a"]]], rows: [["2026-12-29", "claude", "c1", [1000, 0, 0, 0], [1, 0, 0, 0], [0, 0, 0, 0]], ["2026-12-29", "codex", "x", [0, 2000, 0, 0], null, [0, 0, 0, 0]]] }
+const both = M.summary(mixed, { agent: "", model: "" }, "2026-12-29", "2026-12-30", "tokens")
+exact([both.cost, both.unknown], [[1, 0, 0, 0], { cost: [0, 2000, 0, 0], savedKinds: [0, 0, 0, 0] }])
+exact(["claude/c1", "codex/x"].map(model => M.complete(mixed, { agent: "", model }, mixed.today, mixed.today, false).days), [1, 0])
+// Quiet text can be read, also on a tint, in the themes where 62% of the main colour couldn't: Catppuccin Latte, Rose Pine, Kanagawa.
 const rgb = h => ({ r: parseInt(h.slice(0, 2), 16) / 255, g: parseInt(h.slice(2, 4), 16) / 255, b: parseInt(h.slice(4), 16) / 255 })
 same(M.contrast(rgb("000000"), rgb("ffffff")).toFixed(1), "21.0")
 for (const [ink, back] of [["4c4f69", "eff1f5"], ["575279", "faf4ed"], ["dcd7ba", "1f1f28"]].map(two => two.map(rgb))) {
-  const part = M.quiet(ink, back), mix = k => back[k] + (ink[k] - back[k]) * part
-  same(part < 0.95 && M.contrast({ r: mix("r"), g: mix("g"), b: mix("b") }, back) >= 4.5, true)
+  const mix = (one, part) => ({ r: one.r + (ink.r - one.r) * part, g: one.g + (ink.g - one.g) * part, b: one.b + (ink.b - one.b) * part })
+  const part = M.quiet(ink, back, 0.07), tile = mix(back, 0.07)
+  same(part < 0.95 && M.contrast(mix(tile, part), tile) >= 4.5 && M.contrast(mix(back, part), back) >= 4.5, true)
 }
 exact([7, 999, 2692, 1234567].map(M.count), ["7", "999", "2,692", "1,234,567"])
 // Trend: the whole of the agent, the chosen model's part of it, and why a column is empty.

@@ -115,7 +115,9 @@ Panel {
 
   readonly property Item content: panel.loadedContent
   readonly property color ink: Commons.Color.popups.text
-  readonly property color dim: Util.alpha(ink, Model.quiet(ink, Commons.Color.popups.background))
+  // Behind the totals, the buttons at the top and a row under the mouse.
+  readonly property real tint: 0.07
+  readonly property color dim: Util.alpha(ink, Model.quiet(ink, Commons.Color.popups.background, tint))
   // What the data is drawn in: the theme's accent, unless it is too close to the background.
   readonly property color plot: Model.contrast(Commons.Color.accent, Commons.Color.popups.background) < 3 ? ink : Commons.Color.accent
   // Prompts whose tokens are gone: then no tokens is unknown, not zero.
@@ -125,7 +127,10 @@ Panel {
     if (!complete || !totals) return ""
     var out = []
     if (complete.share !== "") out.push(totals.unpriced.length && complete.share !== "100%" ? strings.t("complete.priceNot").arg(complete.share).arg(totals.unpriced.join(", ")) : strings.t("complete.price").arg(complete.share))
-    if (complete.days) out.push(complete.days === 1 ? strings.t("complete.day") : strings.t("complete.days").arg(complete.days))
+    if (complete.days) {
+      var gone = complete.days === 1 ? strings.t("complete.day") : strings.t("complete.days").arg(complete.days)
+      out.push(model === "" ? gone : strings.t("complete.whose").arg(agentName(model.split("/")[0])).arg(gone))
+    }
     return out.join(" · ")
   }
 
@@ -178,14 +183,15 @@ Panel {
     line = ""
     line = next
   }
-  function choose(start, end) { if (from === start && to === end) clear(); else { from = start; to = end } }
-  // The month or week around the cursor, for the keys.
+  // Never past today, which is where the squares and bars end.
+  function choose(start, end) { if (end > page.today) end = page.today; if (from === start && to === end) clear(); else { from = start; to = end } }
+  // The month or week around the cursor, for the keys: around its last day where a column has more of them.
   function chooseAround(month) {
     var cell = cells[cursor]
     if (!cell) return
-    var span = Model.around(cell.day, month), id = grid ? grid.rows[cell.row].id : ""
+    var last = cell.to, span = Model.around(last, month), id = grid ? grid.rows[cell.row].id : ""
     choose(span.from, span.to)
-    cursor = cells.findIndex(function(one) { return one.day <= cell.day && one.to >= cell.day && (!grid || grid.rows[one.row].id === id) })
+    cursor = cells.findIndex(function(one) { return one.day <= last && one.to >= last && (!grid || grid.rows[one.row].id === id) })
   }
   // A cell of the grid: its days, and in a model's row that model too. Again to undo.
   function pick(index) {
@@ -330,7 +336,7 @@ Panel {
   component Act: Button {
     width: Style.space(34)
     height: width
-    background: Util.alpha(root.ink, 0.07)
+    background: Util.alpha(root.ink, root.tint)
     iconSize: Style.font.title
     fontSize: Style.font.title
     horizontalPadding: 0
@@ -724,7 +730,7 @@ Panel {
                     width: (tiles.width - 6 * tiles.spacing) / 7
                     height: inside.implicitHeight + Style.space(16)
                     radius: Style.cornerRadius
-                    color: Util.alpha(root.ink, 0.07)
+                    color: Util.alpha(root.ink, root.tint)
                     Column {
                       id: inside
                       anchors { left: parent.left; right: parent.right; margins: Style.space(8); verticalCenter: parent.verticalCenter }
@@ -747,6 +753,8 @@ Panel {
               spacing: Style.space(5)
               // Money spent and money saved are never one bar: savings show only where nothing was spent.
               readonly property string money: !root.totals ? "" : Model.sum(root.totals.cost) > 0 ? "cost" : Model.sum(root.totals.savedKinds) > 0 ? "savedKinds" : ""
+              // Used, but only by models without a price: that isn't free.
+              function unknown(kind) { return !root.totals[money][kind] && root.totals.unknown[money][kind] > 0 }
               Repeater {
                 model: kinds.some ? (kinds.money ? ["tokens", kinds.money] : ["tokens"]) : []
                 Row {
@@ -785,7 +793,7 @@ Panel {
                         Label { text: strings.t("kind." + legend.modelData); font.pixelSize: Style.font.caption }
                         Label {
                           visible: kinds.money !== "" && !(root.excludeReread && legend.modelData === 2)
-                          text: visible ? "≈ " + Model.money(root.totals[kinds.money][legend.modelData], root.euro) : ""
+                          text: !visible ? "" : kinds.unknown(legend.modelData) ? "?" : "≈ " + Model.money(root.totals[kinds.money][legend.modelData], root.euro)
                           color: root.dim
                           font.pixelSize: Style.font.caption
                         }
@@ -799,7 +807,7 @@ Panel {
                           if (root.excludeReread && legend.modelData === 2) return "–"
                           var share = Model.percent(t.tokens[legend.modelData], Model.sum(t.tokens))
                           if (!kinds.money) return strings.t("kind.shareTokens").arg(share)
-                          return strings.t(kinds.money === "cost" ? "kind.share" : "kind.shareSaved").arg(share).arg(Model.percent(t[kinds.money][legend.modelData], Model.sum(t[kinds.money])))
+                          return strings.t(kinds.money === "cost" ? "kind.share" : "kind.shareSaved").arg(share).arg(kinds.unknown(legend.modelData) ? "?" : Model.percent(t[kinds.money][legend.modelData], Model.sum(t[kinds.money])))
                         }
                       }
                     }
@@ -1314,7 +1322,8 @@ Panel {
                     width: table.width
                     height: Math.max(Style.space(20), named.height + Style.space(4))
                     radius: Style.cornerRadius
-                    color: root.model === modelData.id ? Util.alpha(root.ink, 0.14) : lineHover.hovered ? Util.alpha(root.ink, 0.07) : "transparent"
+                    readonly property bool chosen: root.model === modelData.id
+                    color: chosen ? Util.alpha(root.ink, 0.14) : lineHover.hovered ? Util.alpha(root.ink, root.tint) : "transparent"
                     HoverHandler { id: lineHover }
                     // Below the figures: on top it would keep the mouse from a cost that explains itself.
                     MouseArea {
@@ -1341,7 +1350,7 @@ Panel {
                             wrapMode: Text.Wrap
                             text: line.modelData.name
                           }
-                          Label { id: tag; visible: line.modelData.local; text: strings.t("model.local"); color: root.dim; font.pixelSize: Style.font.caption }
+                          Label { id: tag; visible: line.modelData.local; text: strings.t("model.local"); color: line.chosen ? root.ink : root.dim; font.pixelSize: Style.font.caption }
                         }
                       }
                       Repeater {
@@ -1353,7 +1362,7 @@ Panel {
                           what: modelData
                           anchors.verticalCenter: parent.verticalCenter
                           width: root.wide(what, table.figure)
-                          color: some ? root.ink : root.dim
+                          color: some || line.chosen ? root.ink : root.dim
                         }
                       }
                     }

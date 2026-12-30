@@ -280,9 +280,9 @@ function streak(dates) {
   return best
 }
 
-// Totals and models for the days from `from` to `to`, both included.
+// Totals and models for the days from `from` to `to`, both included. `unknown` is the tokens of each kind without a price.
 function summary(page, scope, from, to, metric) {
-  var out = { tokens: [0, 0, 0, 0], cost: [0, 0, 0, 0], savedKinds: [0, 0, 0, 0], saved: 0, cloud: false, priced: false, local: false, savedPriced: false, unpriced: [], prompts: 0, sessions: 0, activeDays: 0, streak: 0, models: [] }
+  var out = { tokens: [0, 0, 0, 0], cost: [0, 0, 0, 0], savedKinds: [0, 0, 0, 0], unknown: { cost: [0, 0, 0, 0], savedKinds: [0, 0, 0, 0] }, saved: 0, cloud: false, priced: false, local: false, savedPriced: false, unpriced: [], prompts: 0, sessions: 0, activeDays: 0, streak: 0, models: [] }
   var models = {}, dates = {}, sessions = {}, lost = {}, since = {}
   // First use is looked for in the whole history, not only the chosen days.
   page.rows.forEach(function(row) {
@@ -314,7 +314,11 @@ function summary(page, scope, from, to, metric) {
         for (var c = 0; c < 4; c++) out.cost[c] += row[4][c]
       }
     }
-    if (!row[4]) lost[row[2]] = true
+    if (!row[4]) {
+      lost[row[2]] = true
+      var without = out.unknown[row[1] === "local" ? "savedKinds" : "cost"]
+      for (var u = 0; u < 4; u++) without[u] += row[3][u]
+    }
   }
   for (var j = 0; j < page.activity.length; j++) {
     var a = page.activity[j]
@@ -351,9 +355,10 @@ function complete(page, scope, from, to, withoutReread) {
     whole += shown
     if (row[4]) known += shown
   })
-  // Prompts aren't recorded per model.
-  if (!scope.model) page.activity.forEach(function(a) {
-    if (inside(a) && a[2] && (!scope.agent || a[1] === scope.agent) && !kept[a[0] + a[1]]) gone[a[0]] = true
+  // Prompts aren't recorded per model: for one model these are its agent's days.
+  var agent = scope.agent || scope.model.split("/")[0]
+  page.activity.forEach(function(a) {
+    if (inside(a) && a[2] && (!agent || a[1] === agent) && !kept[a[0] + a[1]]) gone[a[0]] = true
   })
   var share = whole ? percent(known, whole) : ""
   // Never rounded up to all of them.
@@ -403,11 +408,12 @@ function contrast(one, two) {
   return a > b ? a / b : b / a
 }
 
-// How much of the main colour quiet text needs to be read easily: themes differ too much for one number.
-function quiet(ink, back) {
-  function mix(part) { return { r: back.r + (ink.r - back.r) * part, g: back.g + (ink.g - back.g) * part, b: back.b + (ink.b - back.b) * part } }
-  var part = 0.7
-  while (part < 0.95 && contrast(mix(part), back) < 4.5) part += 0.01
+// How much of the main colour quiet text needs to be read easily: themes differ too much for one number. It is also
+// on the tint of the totals and of a row under the mouse, where it is harder to read.
+function quiet(ink, plain, tint) {
+  function mix(back, part) { return { r: back.r + (ink.r - back.r) * part, g: back.g + (ink.g - back.g) * part, b: back.b + (ink.b - back.b) * part } }
+  var part = 0.7, back = mix(plain, tint)
+  while (part < 0.95 && contrast(mix(back, part), back) < 4.5) part += 0.01
   return part
 }
 

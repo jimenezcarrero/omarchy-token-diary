@@ -267,7 +267,7 @@ ShellRoot {
     function() { check("B one agent, one day: " + told(), all100(/ of the tokens · 1 day with/)); root.page.agent = "codex" },
     function() { check("C nothing priced: " + told(), share() === 0 && /3 days with/.test(told())); root.page.agent = ""; root.page.excludeReread = true },
     function() { check("D without re-read: " + told(), Math.abs(share() - 66.7) < 0.8); root.page.excludeReread = false; root.page.model = "claude/claude-opus-5-6" },
-    function() { check("E a model, no days: " + told(), all100(/ of the tokens$/)); root.page.model = ""; root.page.choose(day(2), day(2)) },
+    function() { check("E a model, and its agent's days: " + told(), all100(/ of the tokens · Claude: 1 day with prompts only, tokens gone$/)); root.page.model = ""; root.page.choose(day(2), day(2)) },
     function() { check("F a day without tokens: " + told(), /^1 day with prompts only, tokens gone$/.test(told())); root.page.clear(); use([row(1, "claude", "claude-opus-5-6", [0, 0, 3e9, 0], true), row(1, "codex", "gpt-unpriced", [9, 0, 0, 0], false)], [[day(1), "claude", 1, ["a"]], [day(1), "codex", 1, ["b"]]]) },
     function() { check("G never quite 100%: " + told(), share() >= 99 && share() < 100); use([row(40, "codex", "gpt-unpriced", [900, 0, 0, 0], false), row(1, "local", "my-swift-qwen4", [5, 5, 0, 0], true)], [[day(1), "local", 1, ["a"]]]); root.page.range = "7" },
     function() { check("H only the chosen days, and local with a price is known: " + told(), all100(/ of the tokens$/)); root.page.range = "365"; use([], []) },
@@ -368,5 +368,7 @@ ShellRoot {
     function() { check("button opens the page and closes the menu", root.page.opened && !root.menu.opened); check("page has data", !!root.page.page && !root.page.failed) },
     function() { var up = seen("usageTable")[0]; while (up && (up.contentY === undefined || up.contentHeight === undefined)) up = up.parent; root.flick = up || flickOf(root.page.content); check("the page scrolls", !!root.flick) }
   ].concat(root.all[root.kase]).concat([ function() { check("the end", true); Qt.quit() } ])
-  Timer { interval: 900; repeat: true; running: true; onTriggered: if (!root.then && root.step < root.steps.length) root.steps[root.step++]() }
+  // The first count can be slow on a busy computer: up to nine seconds more.
+  property int waits: 10
+  Timer { interval: 900; repeat: true; running: true; onTriggered: if (root.page && root.page.opened && !root.page.page && root.waits > 0) root.waits--; else if (!root.then && root.step < root.steps.length) root.steps[root.step++]() }
 }

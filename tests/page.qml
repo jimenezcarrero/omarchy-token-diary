@@ -305,7 +305,10 @@ ShellRoot {
     },
     function() { check("a real W key chooses the week", root.page.from <= root.kept.day && root.page.to >= root.kept.day && Date.parse(root.page.to) - Date.parse(root.page.from) === 6 * 864e5 && new Date(root.page.from).getUTCDay() === 1 && root.page.cells[root.page.cursor].day === root.kept.day)
       root.press(["-M", "shift", "-k", "Return", "-m", "shift"]) },
-    function() { check("Shift and Enter its month", root.page.from === root.kept.day.slice(0, 7) + "-01" && root.page.to === Model.monthEnd(root.kept.day)); shoot("days-month", function() { root.page.clear(); root.page.chosenMetric = "prompts" }) },
+    function() { check("Shift and Enter its month", root.page.from === root.kept.day.slice(0, 7) + "-01" && root.page.to === [Model.monthEnd(root.kept.day), root.page.page.today].sort()[0]); shoot("days-month", function() { root.page.clear(); root.page.cursor = root.page.cells.length - 1; root.press(["w"]) }) },
+    // The last week ends today, as a click on its bar does, and a bar of two weeks gives its last one.
+    function() { root.kept = root.page.from; check("this week ends today", root.page.to === root.page.page.today && root.kept === root.seen("usageWeek")[52].modelData.day); root.page.clear(); root.page.view = "trend"; root.page.cursor = root.page.cells.length - 1; root.press(["w"]) },
+    function() { check("so does the last bar's", root.page.from === root.kept && root.page.to === root.page.page.today); root.page.clear(); root.page.view = "days"; root.page.chosenMetric = "prompts" },
     function() { check("no bars in the table for prompts, which have no column", root.page.metric === "prompts" && root.page.sortBy === "name" && root.seen("usageBar").length === 0); root.page.chosenMetric = "tokens"
       // Unknown is never shown as zero.
       var was = root.page.page, now = {}; for (var k in was) now[k] = was[k]
