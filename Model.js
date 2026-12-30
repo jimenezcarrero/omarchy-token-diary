@@ -216,7 +216,9 @@ function trend(page, scope, metric, range, from) {
 // The agents in the bars, always in this order from the bottom up, so each keeps its place and shade.
 var FAMILIES = ["claude", "codex", "agy", "local"]
 function families(cells) {
-  return FAMILIES.filter(function(id) { return cells.some(function(cell) { return cell.by && cell.by[id] > 0 }) })
+  var used = FAMILIES.filter(function(id) { return cells.some(function(cell) { return cell.by && cell.by[id] > 0 }) })
+  // One alone is no stack.
+  return used.length > 1 ? used : []
 }
 
 // How the range compares with the same number of days before it: 0.25 is a quarter more. Null where that would

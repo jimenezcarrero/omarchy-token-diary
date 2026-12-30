@@ -30,7 +30,7 @@ full = {"input": 9, "output": 8, "read": 0}
 mine = scan.with_own(shared, {"models": {"a": full}, "local": {"x": full}, "eur_per_usd": 0.9, "other": 1})
 assert mine == {"models": {"a": full, "b": {"input": 3}}, "local": {"x": full}, "eur_per_usd": 0.9}
 # An entry that isn't complete, or isn't numbers, is left out instead of making something free or failing.
-for bad in ({"input": 9}, dict(full, input="9"), dict(full, read=-1), dict(full, output=True), dict(full, long={"input": 1}, long_over=5), 7):
+for bad in ({"input": 9}, dict(full, input="9"), dict(full, read=-1), dict(full, output=True), dict(full, long={"input": 1}, long_over=5), dict(full, long=dict(full, write=1), long_over=5), 7):
   with contextlib.redirect_stderr(io.StringIO()) as said: assert scan.with_own(shared, {"models": {"a": bad}, "eur_per_usd": "1"}) == shared
   assert "prices: a" in said.getvalue()
 assert shared["models"]["a"] == {"input": 1, "write": 2} and scan.with_own(shared, {}) == shared

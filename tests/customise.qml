@@ -150,6 +150,9 @@ ShellRoot {
     function() { check("no list yet", names() === ""); check("Customise can be pressed", seen("usageCustomise").length === 1); root.press(["c"]) },
     function() { check("key C opens the list, in the default order, all on: " + states(), states() === root.defaults); shoot("list", function() { root.press(["c"]) }) },
     function() { check("key C closes it", names() === ""); tap("usageCustomise") },
+    function() { root.flick = flickOf(root.page.content); root.flick.contentY = 300; root.press(["?"]) },
+    function() { check("help over the list, from its top", root.page.helping && root.flick.contentY === 0 && names() === ""); root.press(["?"]) },
+    function() { check("back where the page was, the list still open: " + root.flick.contentY, !root.page.helping && root.flick.contentY === 300 && names() === root.defaults) },
     function() { check("the button opens it", names() === root.defaults); act("kinds", "usageToggle"); act("kind0", "usageToggle") },
     function() { check("a section off is gone", section("kinds").visible === false && line("kinds").on === false); check("a column off is gone: " + titles(), titles() === "name,first,kind1,kind2,kind3,tokens,cost" && numbers("kind0").length === 0); check("figures under their titles", aligned())
       act("table", "usageUp"); act("table", "usageUp"); for (var i = 0; i < 6; i++) act("cost", "usageUp") },

@@ -375,12 +375,19 @@ Panel {
         scrollTo(list.y)
       }
       // Help starts at its top, and the page comes back where it was.
-      property real leftAt: 0
+      property real leftAt: -1
+      function comeBack() {
+        list.forceLayout()
+        column.forceLayout()
+        var y = leftAt
+        leftAt = -1
+        if (y >= 0) scrollTo(y)
+      }
       Connections {
         target: root
         function onHelpingChanged() {
           if (root.helping) { keys.leftAt = flick.contentY; flick.contentY = 0 }
-          else Qt.callLater(function() { keys.scrollTo(keys.leftAt) })
+          else Qt.callLater(keys.comeBack)
         }
       }
       onMoveRequested: function(dx, dy) {
@@ -413,7 +420,7 @@ Panel {
       }
       onActivateRequested: if (root.helping) return; else if (root.customising) { if (root.line !== "") root.change(root.line, 0) } else if (root.cursor >= 0) root.pick(root.cursor)
       onCloseRequested: if (root.helping) root.helping = false; else if (root.customising) root.toggleList(); else if (root.from !== "" || root.cursor >= 0) root.clear(); else if (root.model !== "") root.model = ""; else root.back()
-      onTabRequested: function(direction) { if (root.menu) root.menu.switchPanel(direction) }
+      onTabRequested: function(direction) { if (root.menu && !root.helping) root.menu.switchPanel(direction) }
       onTextKey: function(text, modifiers) {
         if (text === "?") root.helping = !root.helping
         else if (root.helping) return
@@ -441,7 +448,8 @@ Panel {
         id: flick
         anchors.fill: parent
         contentWidth: width
-        contentHeight: root.helping ? help.implicitHeight : column.implicitHeight
+        // Its place is kept before the help makes it shorter.
+        contentHeight: keys.leftAt >= 0 ? help.implicitHeight : column.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height
@@ -894,7 +902,8 @@ Panel {
                     anchors.bottom: parent.bottom
                     width: calendar.side
                     height: modelData.value > 0 ? Math.max(2, calendar.rowStep * modelData.value / calendar.tallest) : 0
-                    opacity: calendar.chosen(modelData) ? 1 : 0.35
+                    // A paler agent would look like another one: a stack has the line under it instead.
+                    opacity: root.stacked.length || calendar.chosen(modelData) ? 1 : 0.35
                     Rectangle { visible: !root.stacked.length; anchors.fill: parent; color: root.model === "" ? root.ink : Util.alpha(root.ink, 0.28) }
                     // Every agent on top of those before it, with a gap where there is room for one.
                     Repeater {
@@ -921,6 +930,20 @@ Panel {
                       height: bar.modelData.value > 0 && bar.modelData.part > 0 ? bar.height * bar.modelData.part / bar.modelData.value : 0
                       color: root.ink
                     }
+                  }
+                }
+                Repeater {
+                  model: root.stacked.length && root.from !== "" ? root.cells : []
+                  Rectangle {
+                    required property var modelData
+                    required property int index
+                    objectName: "usageTrendChosen"
+                    visible: calendar.chosen(modelData)
+                    x: index * calendar.step
+                    y: parent.height + Style.space(2)
+                    width: calendar.side
+                    height: Style.space(2)
+                    color: Commons.Color.accent
                   }
                 }
                 // Days that were used but have no bar, so they aren't taken for idle ones.
@@ -975,7 +998,7 @@ Panel {
                 function whole(value) { return root.metric === "cost" && root.localOnly ? strings.t("model.saved").arg(root.shown(value)) : root.shown(value) }
                 function told(cell) {
                   if (!root.bars) return root.shown(cell.value)
-                  if (root.stacked.length > 1) return whole(cell.value) + "   " + root.stacked.filter(function(id) { return cell.by[id] > 0 }).map(function(id) { return root.agentName(id) + " " + root.shown(cell.by[id]) }).join(" · ")
+                  if (root.stacked.length) return whole(cell.value) + "   " + root.stacked.filter(function(id) { return cell.by[id] > 0 }).map(function(id) { return root.agentName(id) + " " + root.shown(cell.by[id]) }).join(" · ")
                   if (root.model === "") return whole(cell.value)
                   if (cell.part === null && !cell.value) return strings.t("model.unknown")
                   return strings.t("trend.part").arg(cell.part === null ? strings.t("model.unknown") : root.shown(cell.part)).arg(whole(cell.value))
@@ -994,7 +1017,7 @@ Panel {
                   spacing: Style.space(4)
                   Label { visible: !!root.bars; text: strings.t("trend.top").arg(caption.whole(calendar.tallest)); color: root.dim; font.pixelSize: Style.font.caption }
                   Repeater {
-                    model: root.stacked.length > 1 ? root.stacked : []
+                    model: root.stacked
                     Row {
                       id: family
                       required property string modelData
@@ -1166,7 +1189,8 @@ Panel {
             visible: root.customising
             width: parent.width
             spacing: Style.space(8)
-            onVisibleChanged: if (visible) Qt.callLater(keys.showList)
+            // Not when it is only back from behind the help.
+            onVisibleChanged: if (visible && keys.leftAt < 0) Qt.callLater(keys.showList)
             // Turning something above it on or off doesn't move it on the screen.
             property real before: 0
             onYChanged: {

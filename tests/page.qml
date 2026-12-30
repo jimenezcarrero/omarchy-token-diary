@@ -225,7 +225,8 @@ ShellRoot {
       check("help fits on one page, every line with words", lines.length === 25 && lines.every(function(l) { return l.height > 0 && root.texts(l).length === 2 && root.texts(l).every(function(t) { return t.length > 0 && t.indexOf("help.") !== 0 }) }) && last.mapToItem(root.seen("usageHelpPage")[0], 0, last.height).y <= Style.space(820))
       shoot("help", function() { root.press(["g"]) })
     },
-    function() { check("other keys do nothing behind the help", root.page.helping && root.page.view === "trend"); root.press(["-k", "Escape"]) },
+    function() { check("other keys do nothing behind the help", root.page.helping && root.page.view === "trend"); root.press(["-k", "Tab"]) },
+    function() { check("nor does Tab", root.page.helping && root.page.opened); root.press(["-k", "Escape"]) },
     function() { check("Esc closes the help only", !root.page.helping && root.page.opened && root.seen("usageTrendBar").length > 20); root.find(root.page.content, "usageHelp").clicked() },
     function() { check("the button opens it too", root.page.helping); root.press(["?"]) },
     function() { check("and ? closes it", !root.page.helping && root.page.opened); root.page.toggleModel("claude/claude-opus-5-5") },
@@ -287,7 +288,11 @@ ShellRoot {
     },
     function() {
       var at = root.page.cells[root.page.cursor]; check("from weeks to days it goes to the chosen start", root.page.from === root.kept.day && !!at && at.day <= root.kept.day && at.to >= root.kept.day)
-      var o = root.seen("usageTrendBar").map(function(b) { return b.opacity }); check("bars outside the choice are paler", Math.min.apply(null, o) < 1 && Math.max.apply(null, o) === 1)
+      var o = root.seen("usageTrendBar").map(function(b) { return b.opacity }); var lines = root.seen("usageTrendChosen").map(function(l) { return l.index }).join(), due = root.page.cells.map(function(c, n) { return c.to >= root.page.from && c.day <= root.page.to ? n : -1 }).filter(function(n) { return n >= 0 }).join()
+      check("a line under the chosen stacks, which keep their shades", root.page.stacked.length > 1 && lines === due && lines !== "" && Math.min.apply(null, o) === 1); shoot("trend-chosen", function() { root.page.agent = "claude" })
+    },
+    function() {
+      var o = root.seen("usageTrendBar").map(function(b) { return b.opacity }); check("other bars outside the choice are paler", Math.min.apply(null, o) < 1 && Math.max.apply(null, o) === 1 && root.seen("usageTrendChosen").length === 0); root.page.agent = ""
       root.page.clear(); root.page.range = "365"; root.page.view = "days"
     },
     function() { root.page.back() },
