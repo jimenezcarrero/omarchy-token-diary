@@ -2,7 +2,7 @@
 
 A plugin for the [Omarchy](https://omarchy.org) bar. It is Omarchy's own agents menu with one more button, which opens a page with a year of your coding agents' tokens: by day, by model and by kind, and what they would have cost at the makers' API prices.
 
-![The page: totals, kinds of tokens, a year of days and a table of models](pictures/days.png)
+![The page: totals, kinds of tokens, a year of days and a table of models](preview.png)
 
 *Every picture here shows invented data.*
 
@@ -27,6 +27,11 @@ It needs Omarchy 4.6 or later; it was made and tested on 4.6.3.
 ```bash
 omarchy plugin add https://github.com/jimenezcarrero/omarchy-agents-usage.git --enable
 ```
+
+It uses two programs besides Omarchy's own shell and collectors, and installs nothing itself:
+
+- **Python 3** does the counting. Omarchy always has it.
+- **bubblewrap** (`bwrap`) is the sandbox the count runs in. It normally comes with Omarchy's desktop programs; if `bwrap --version` finds nothing, run `omarchy pkg add bubblewrap`. Without it the menu works, but nothing new is counted.
 
 It takes the place of Omarchy's agents menu on the bar. Plugins run as normal programs with your rights, so look at the code first.
 
