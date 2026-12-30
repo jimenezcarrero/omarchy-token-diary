@@ -22,7 +22,7 @@ The cost is an estimate of what the API would charge, **not what you paid**. Wit
 
 ## How accurate it is
 
-[A public test](tests/accuracy/README.md) has 22 cases of invented sessions with totals counted by hand: branched, archived, deleted, damaged, written twice, around midnight and in two time zones. This version gets every day of every case right, and you can run it yourself, also on another program.
+[A public test](tests/accuracy/README.md) has 24 cases of invented sessions with totals counted by hand: branched, archived, deleted, damaged, written twice, around midnight and in two time zones. This version gets every day of every case right, and you can run it yourself, also on another program.
 
 ## Install
 

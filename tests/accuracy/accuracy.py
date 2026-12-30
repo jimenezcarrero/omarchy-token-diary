@@ -29,11 +29,17 @@ def replied(id, when, new, out, read=0, write=0, request=None, **more):
   usage = {"input_tokens": new, "output_tokens": out, "cache_read_input_tokens": read, "cache_creation_input_tokens": write}
   return {"type": "assistant", "uuid": "u" + id, "requestId": request or "r" + id, "timestamp": when, "message": {"id": "m" + id, "role": "assistant", "model": OPUS, "usage": usage}, **more}
 
-def codex(id, *requests, archived=False, packed=False, repeat=False):
-  """Each request is (moment, input with its cached part, cached part, output)."""
+def codex(id, *requests, archived=False, packed=False, repeat=False, branch=None):
+  """Each request is (moment, input with its cached part, cached part, output). `branch` is what a Codex from before
+  version 0.158 started a branch with: a copy of the original's lines, each with the moment of the branch."""
   day = requests[0][0][:10]; folder = "archived_sessions" if archived else "sessions/" + day.replace("-", "/")
   lines, total = [("session_meta", {"id": id, "model_provider": "openai"}), ("turn_context", {"model": SOL}), ("event_msg", {"type": "user_message", "message": "hello"})], 0
   lines = [{"type": kind, "payload": payload, "timestamp": requests[0][0]} for kind, payload in lines]
+  if branch:
+    copied, began = branch
+    [original] = copied.values()
+    lines = [dict(line, timestamp=began) for line in lines[:1] + original] + lines[1:]
+    total = original[-1]["payload"]["info"]["total_token_usage"]["input_tokens"]
   for when, sent, cached, out in requests:
     total += sent
     one = {"last_token_usage": {"input_tokens": sent, "cached_input_tokens": cached, "output_tokens": out}, "total_token_usage": {"input_tokens": total}}
@@ -105,6 +111,11 @@ def cases(first=FIRST):
   # Only ever seen compressed, so nothing saved before can stand in for reading it.
   out["codex-compressed"] = [home(codex("c1", *usual, packed=True, **kept))]
 
+  # A branch made the day after holds a copy of the original, dated that day. Then a branch of the branch; and the
+  # original and the first branch go.
+  a = codex("c1", *usual[:1]); b = codex("c2", (t("12:00:00", 2), 60, 10, 4), branch=(a, t("11:55:00", 2))); c = codex("c3", (t("13:00:00", 2), 8, 0, 1), branch=(b, t("12:55:00", 2)))
+  out["codex-branch"] = [home(a), home(a, b), home(b), home(b, c), home(c)]
+
   out["gemini-plain"] = [home(gemini("g1", (t("10:00:00"), 100, 10), (t("10:05:00"), 200, 20)), gemini("g2", (t("10:00:00"), 100, 10)))]
   out["gemini-deleted"] = [home(gemini("g1", (t("10:00:00"), 100, 10))), home(gemini("g2", (t("10:00:00", 2), 1, 1)))]
 
@@ -112,6 +123,8 @@ def cases(first=FIRST):
   a, b, c = pi("a", t("09:00:00"), first_), pi("b", t("10:30:00"), first_, second, parent="a"), pi("c", t("10:40:00"), first_, third, parent="a")
   out["pi-branch"] = [home(a), home(a, b), home(b)]
   out["pi-branches"] = [home(a), home(b, c), home(c)]
+  far = pi("d", t("12:30:00"), first_, second, ("4", t("13:00:00"), 5, 1), parent="b")
+  out["pi-branch-of-branch"] = [home(a), home(a, b), home(b, far), home(far)]
   # The branch is counted first, as when the original lay in a backup.
   out["pi-branch-first"] = [home(b), home(a, b), home(a)]
 

@@ -210,6 +210,7 @@ def tests():
   (h / ".claude/projects/p/a.jsonl").unlink(); assert compare(claude=(101, 0))[0] == 1   # what is only saved isn't read
   assert saved == {f.name: f.read_bytes() for f in (h / "state").glob("*.json")}
 
+  sys.path.insert(0, str(root / "tests/accuracy")); import accuracy
   # Once a day: not again within one, nor while another count runs, and one that failed is tried again some hours later.
   h = home(); claude(h, "a", [reply("a", "1", (1000, 100, 0, 0))]); state = h / "state"
   def daily(zone="UTC", failing=0):
@@ -227,8 +228,11 @@ def tests():
   (state / "claude.json").rename(h / "whole"); (state / "claude.json").write_text("{half"); claude(h, "a", [reply("a", "4", (9, 0, 0, 0))], "a"); tried(7); assert daily(failing=1) == 0 and daily() == 0
   (h / "whole").rename(state / "claude.json"); assert daily() == 1012; tried(7); assert daily() == 1012; ago(25, "claude"); assert daily() == 1021
 
+  # One that couldn't read everything keeps what it found, and is tried again some hours later too.
+  h = home(); state = h / "state"; accuracy.write(h, accuracy.cases()["codex-compressed"][0]); [packed] = (h / ".codex").rglob("*.zst"); good = packed.read_bytes(); packed.write_bytes(b"no")
+  assert daily(failing=1) == 0; packed.write_bytes(good); assert daily() == 0; tried(7); assert daily() == 900
+
   # Which session a pi reply was first counted in is saved whole, or that agent isn't counted; a history from before has none.
-  sys.path.insert(0, str(root / "tests/accuracy")); import accuracy
   h = home(); steps = accuracy.cases()["pi-branch"]; due = [(DAY, "claude", OPUS, 1030, 103, 0, 0)]; saved = h / "state/claude.json"
   accuracy.write(h, steps[0]); count(h); old = json.loads(saved.read_text()); assert len(old["first"]) == 1 and all(len(key) == 24 for key in old["first"]); del old["first"]; saved.write_text(json.dumps(old))
   for step in steps[1:]: accuracy.write(h, step); page = count(h); assert rows(page) == due and (prompts(page), sessions(page)) == (2, 2)
@@ -241,6 +245,9 @@ def tests():
   assert rows(page) == due
   # A request that both OpenCode's and Codex's collectors take for theirs is one, with Codex as it was before.
   h = home(); accuracy.write(h, {**steps[0], "files": accuracy.pi("a", DAY + "T09:00:00Z", ("1", DAY + "T10:00:00Z", 1000, 100), provider="opencode-go", model="glm-5", api="openai-codex-responses")}); assert rows(count(h)) == [(DAY, "codex", "glm-5", 1000, 100, 0, 0)]
+  # Only in pi's sessions: OpenCode's own database is nobody else's.
+  h = home(); step = accuracy.cases()["opencode-plain"][0]; [(sql, stored)] = step["files"].values()
+  accuracy.write(h, {**step, "files": {name: (sql, [(s, (*v[:-1], v[-1].replace("{", '{"api": "openai-codex-responses", ', 1) if "message" in s else v[-1])) for s, v in stored]) for name in step["files"]}}); assert len(rows(count(h))) == 2
   # accuracy.py on other dates, in summer time too.
   for first in (datetime.date(2026, 7, 10), datetime.date(2027, 2, 27)): assert accuracy.ours(first) == accuracy.expected(first)
 

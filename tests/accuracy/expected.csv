@@ -35,6 +35,15 @@ codex-archived,4,2026-12-10,codex,gpt-6.2-sol,600,50,400,0
 codex-archived,4,2026-12-11,codex,gpt-6.2-sol,300,7,0,0
 codex-compressed,1,2026-12-10,codex,gpt-6.2-sol,600,50,400,0
 codex-compressed,1,2026-12-11,codex,gpt-6.2-sol,300,7,0,0
+codex-branch,1,2026-12-10,codex,gpt-6.2-sol,600,50,400,0
+codex-branch,2,2026-12-10,codex,gpt-6.2-sol,600,50,400,0
+codex-branch,2,2026-12-11,codex,gpt-6.2-sol,50,4,10,0
+codex-branch,3,2026-12-10,codex,gpt-6.2-sol,600,50,400,0
+codex-branch,3,2026-12-11,codex,gpt-6.2-sol,50,4,10,0
+codex-branch,4,2026-12-10,codex,gpt-6.2-sol,600,50,400,0
+codex-branch,4,2026-12-11,codex,gpt-6.2-sol,58,5,10,0
+codex-branch,5,2026-12-10,codex,gpt-6.2-sol,600,50,400,0
+codex-branch,5,2026-12-11,codex,gpt-6.2-sol,58,5,10,0
 gemini-plain,1,2026-12-10,agy,gemini-helium,400,40,0,0
 gemini-deleted,1,2026-12-10,agy,gemini-helium,100,10,0,0
 gemini-deleted,2,2026-12-10,agy,gemini-helium,100,10,0,0
@@ -45,6 +54,10 @@ pi-branch,3,2026-12-10,claude,claude-opus-5-6,1030,103,0,0
 pi-branches,1,2026-12-10,claude,claude-opus-5-6,1000,100,0,0
 pi-branches,2,2026-12-10,claude,claude-opus-5-6,1037,104,0,0
 pi-branches,3,2026-12-10,claude,claude-opus-5-6,1037,104,0,0
+pi-branch-of-branch,1,2026-12-10,claude,claude-opus-5-6,1000,100,0,0
+pi-branch-of-branch,2,2026-12-10,claude,claude-opus-5-6,1030,103,0,0
+pi-branch-of-branch,3,2026-12-10,claude,claude-opus-5-6,1035,104,0,0
+pi-branch-of-branch,4,2026-12-10,claude,claude-opus-5-6,1035,104,0,0
 pi-branch-first,1,2026-12-10,claude,claude-opus-5-6,1030,103,0,0
 pi-branch-first,2,2026-12-10,claude,claude-opus-5-6,1030,103,0,0
 pi-branch-first,3,2026-12-10,claude,claude-opus-5-6,1030,103,0,0
