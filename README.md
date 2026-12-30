@@ -93,7 +93,7 @@ Your own prices go in `~/.config/agents-usage/prices.json`. They win over the pl
 
 - **The count reads** what the agents keep on your computer, with Omarchy's own collectors: their session files, prompt history and settings. Those of other programs that use the same models, such as OpenCode and pi, count too. That happens in a sandbox: the disk is read-only and there is no internet connection. It counts only when the page is opened, or when you press R.
 - **How sure the figures are:** they are as good as what the agents write down. Where a record doesn't say how long Claude keeps a cache write, the dearer hour is assumed.
-- **It saves** days, model names, counts, your time zones, and short hashes of session, reply and prompt ids in `~/.local/state/agents-usage/`. Never prompts, answers, file names or project names. The history has no end date: it stays when an agent deletes its old sessions, until you delete it. The page shows the last 12 months.
+- **It saves** days, model names, counts, your time zones, and short hashes of session ids in `~/.local/state/agents-usage/`. For Claude Code also one short line for each reply and prompt: its time, model, token counts, and hashes of its ids. Claude Code copies replies into a branched session and deletes old sessions, and with those lines each reply counts once and stays. They take about 1 MB for every 8,000 replies. Never prompts, answers, file names or project names. The history has no end date: it stays when an agent deletes its old sessions, until you delete it. The page shows the last 12 months.
 - **The count and the page send nothing** anywhere. The menu around them is Omarchy's own and does what it always does, such as asking the providers for your limits.
 
 ## For developers

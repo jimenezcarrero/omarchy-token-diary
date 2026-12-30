@@ -48,7 +48,10 @@ def tests():
   assert not any(word in f.read_text() for f in (h / "state").glob("*.json") for word in ("hello", '"a"', "m1", str(h)))
   claude(h, "a", [reply("a", "2", (10, 1, 0, 0))], "a"); assert rows(count(h)) == [(DAY, "claude", OPUS, 1010, 101, 5000, 200)]
   # Saved figures outlive the session.
-  shutil.rmtree(h / ".claude"); assert rows(count(h)) == rows(count(h, "--saved")) == [(DAY, "claude", OPUS, 1010, 101, 5000, 200)]
+  claude(h, "a", [prompt("a", "p2", "2026-12-11T10:00:00Z")], "a"); count(h)
+  shutil.rmtree(h / ".claude"); page = count(h); assert rows(page) == rows(count(h, "--saved")) == [(DAY, "claude", OPUS, 1010, 101, 5000, 200)] and prompts(page) == 2
+  # Of two copies of a reply the finished one counts, also when it is the one that goes.
+  h = home(); claude(h, "a", [reply("a", "1", (1000, 100, 0, 0))]); count(h); (h / ".claude/projects/p/a.jsonl").unlink(); claude(h, "b", [reply("b", "1", (1000, 1, 0, 0))]); assert rows(count(h)) == [(DAY, "claude", OPUS, 1000, 100, 0, 0)]
 
   # A branch copies its parent's replies under a new id, before or after the first count, and its parent may go.
   first = [prompt("a", "p1"), reply("a", "1", (1000, 100, 0, 0))]
@@ -71,19 +74,32 @@ def tests():
   claude(h, "b", [reply("b", "1", (1000, 100, 0, 0), night), reply("b", "2", (30, 3, 0, 0), night)]); expected[0] = (DAY, "claude", OPUS, 1030, 103, 0, 0)
   for zone in ("America/New_York", "Europe/Madrid"): assert rows(count(h, zone=zone)) == expected
   # What is done after it falls on the days of the new place.
-  since = json.loads((h / "state/claude.json").read_text()); since["zones"] = [[0, "Europe/Madrid"], [int(datetime.datetime(2026, 12, 11, tzinfo=datetime.timezone.utc).timestamp()), "America/New_York"]]; (h / "state/claude.json").write_text(json.dumps(since))
+  since = json.loads((h / "state/claude.json").read_text()); since.update(zones=[[0, "Europe/Madrid"]], at=int(datetime.datetime(2026, 12, 11, tzinfo=datetime.timezone.utc).timestamp())); (h / "state/claude.json").write_text(json.dumps(since))
   claude(h, "a", [reply("a", "4", (5, 0, 0, 0), "2026-12-12T03:00:00Z")], "a"); assert rows(count(h, zone="America/New_York")) == expected + [("2026-12-11", "claude", OPUS, 5, 0, 0, 0)]
 
-  # Claude Code's running total also has requests without a reply. It passes from session to session, and says nothing
-  # once a session whose replies it holds has gone.
+  # Claude Code's running total also has requests without a reply, and passes from session to session. Whichever of
+  # them go, or come late, the count is the same.
   def running(session, tokens, at): return [{"type": "system", "sessionId": session, "timestamp": at}, {"type": "cost-state", "sessionId": session, "startTime": 7, "modelUsage": {OPUS: {"inputTokens": tokens, "outputTokens": 0}}}]
   for copied in (False, True):
     h = home(); one = [prompt("a", "p1"), reply("a", "1", (1000, 0, 0, 0))]; claude(h, "a", one + running("a", 1500, DAY + "T11:00:00Z")); assert rows(count(h)) == [(DAY, "claude", OPUS, 1500, 0, 0, 0)]
     two = [dict(e, sessionId="b") for e in one if copied] + [reply("b", "2", (30, 0, 0, 0), "2026-12-11T10:00:00Z")]
     claude(h, "b", two + running("b", 1600, "2026-12-11T11:00:00Z")); expected = [(DAY, "claude", OPUS, 1500, 0, 0, 0), ("2026-12-11", "claude", OPUS, 100, 0, 0, 0)]; assert rows(count(h)) == expected
     (h / ".claude/projects/p/a.jsonl").unlink(); assert rows(count(h)) == expected, rows(count(h))
-    # With copies of all its replies there, it still grows.
-    claude(h, "b", running("b", 1700, "2026-12-11T12:00:00Z"), "a"); assert sum(r[3] for r in rows(count(h))) == (1700 if copied else 1600)
+    claude(h, "b", running("b", 1700, "2026-12-11T12:00:00Z"), "a"); assert sum(r[3] for r in rows(count(h))) == 1700
+  # A branch that has no total yet, then one, with the same start or its own.
+  for start in (7, 8):
+    h = home(); claude(h, "a", one + running("a", 1500, DAY + "T11:00:00Z")); count(h); claude(h, "b", [dict(one[1], sessionId="b"), reply("b", "2", (30, 0, 0, 0), DAY + "T12:00:00Z")]); assert sum(r[3] for r in rows(count(h))) == 1530
+    claude(h, "b", [{**e, "startTime": start} if "startTime" in e else e for e in running("b", 1030, DAY + "T13:00:00Z")], "a"); assert sum(r[3] for r in rows(count(h))) == 1530
+  # Nothing beyond the replies, and the first session goes.
+  h = home(); claude(h, "a", one + running("a", 1000, DAY + "T11:00:00Z")); claude(h, "b", [reply("b", "2", (30, 0, 0, 0), DAY + "T12:00:00Z")] + running("b", 1030, DAY + "T13:00:00Z")); count(h)
+  (h / ".claude/projects/p/a.jsonl").unlink(); assert sum(r[3] for r in rows(count(h))) == 1030
+  # A subagent's file comes late, or goes while its session grows.
+  h = home(); claude(h, "a", one + running("a", 1500, DAY + "T11:00:00Z")); assert sum(r[3] for r in rows(count(h))) == 1500; claude(h, "sub", [reply("a", "s", (400, 0, 0, 0))]); assert sum(r[3] for r in rows(count(h))) == 1500
+  h = home(); claude(h, "a", one); claude(h, "sub", [reply("a", "s", (400, 0, 0, 0))]); count(h); (h / ".claude/projects/p/sub.jsonl").unlink(); claude(h, "a", [reply("a", "3", (20, 0, 0, 0))], "a"); assert sum(r[3] for r in rows(count(h))) == 1420
+  # A side question repeats its parent's reply under another request, also where a branch copied both.
+  h = home(); side = [one[1], {**one[1], "requestId": "other", "uuid": "side", "isSidechain": True}]; claude(h, "a", one[:1] + side); assert sum(r[3] for r in rows(count(h))) == 1000
+  claude(h, "b", [dict(e, sessionId="b") for e in side]); (h / ".claude/projects/p/a.jsonl").unlink(); assert sum(r[3] for r in rows(count(h))) == 1000
+  h = home(); claude(h, "a", one); count(h); claude(h, "b", [dict(e, sessionId="b") for e in side]); assert sum(r[3] for r in rows(count(h))) == 1000
   # Many requests together aren't one long request.
   h = home(); claude(h, "a", [reply("a", "1", (1, 0, 0, 0))] + [{**running("a", 0, DAY + "T11:00:00Z")[0]}, {**running("a", 0, "")[1], "modelUsage": {"claude-haiku-5-5": {"inputTokens": 1000000}}}]); assert cost(count(h)) == round(0.1 + 4 / 1e6, 6)
 
@@ -136,6 +152,7 @@ def tests():
   # So can the one it is told to use, or its older one, whatever else lies there.
   for used, more in (("opencode-v2.db", {}), ("mine.db", {"OPENCODE_DB": "mine.db"})):
     (folder / "opencode.db").rename(folder / used); (folder / "other.db-shm").touch(); assert all(a["complete"] for a in count(h, **more)["agents"]) and not (folder / (used + "-shm")).exists(); (folder / used).rename(folder / "opencode.db")
+  (h / "elsewhere").mkdir(); (folder / "opencode.db").rename(h / "elsewhere/real.db"); (folder / "opencode.db").symlink_to(h / "elsewhere/real.db"); assert all(a["complete"] for a in count(h)["agents"]) and [f.name for f in (h / "elsewhere").iterdir()] == ["real.db"]
 
   # A bad line or a damaged saved file costs only itself, and the file stays as it was.
   h = home(); claude(h, "a", [reply("a", "1", (1000, 100, 0, 0))]); (h / ".claude/history.jsonl").write_text('{"timestamp":1e400,"display":"x"}\n{"timestamp":1e35,"display":"x"}\n')

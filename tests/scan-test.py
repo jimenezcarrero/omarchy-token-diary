@@ -7,30 +7,27 @@ path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../bin/usage-sc
 loader = importlib.machinery.SourceFileLoader("scan", path)
 scan = importlib.util.module_from_spec(importlib.util.spec_from_loader("scan", loader)); loader.exec_module(scan)
 
-def one(tokens, prompts=1, model="m"): return {"models": {model: [tokens] + [0] * 7} if tokens else {}, "prompts": prompts}
-def saved(complete=True, **sessions): return {"d1": {"sessions": sessions}}
-def merged(old, complete=True, **sessions): return scan.merge(old, {"days": {"d1": sessions}})["d1"]["sessions"]
-def total(sessions): return sum(sum(map(sum, s["models"].values())) for s in sessions.values())
-
-assert total(merged(saved(a=one(100)), a=one(150))) == 150                                      # a session grows
-assert total(merged(saved(a=one(100)), b=one(150))) == 250                                      # one deleted, another begun
-assert merged(saved(a=one(100, 5)), a=one(40, 1)) == {"a": one(100, 5)}                         # partly deleted
-assert merged(saved(a=one(100, 1, "codex")), a=one(100, 1, "real")) == {"a": one(100, 1, "real")}  # renamed, not doubled
-assert merged(saved(a=one(100, 5)), a=one(150, 1)) == {"a": one(150, 5)}                        # prompts never shrink
-assert merged(saved(a=one(100, 1)), a=one(0, 3)) == {"a": one(100, 3)}
-assert "d0" in scan.merge({"d0": saved(a=one(1))["d1"]}, {"days": {}})                # a day all gone
-assert merged(saved(a=one(100, 3)), b=one(0, 3)) == {"a": one(100, 3)}                          # only its prompts left
-# A scan that couldn't read everything adds what it found, and takes nothing away.
-assert total(merged(saved(a=one(100), b=one(30)), False, a=one(150))) == 180
-assert total(merged(saved(a=one(100)), False, a=one(50))) == 100
-
-# A running total passes to other days as its sessions come and go: the saved ones stay, and only its growth is added.
 def ten(n): return [n] + [0] * 9
-def running(days): return {day: {"sessions": {"t": {"models": {"m": ten(n)}, "prompts": 0, "quiet": True}}} for day, n in days.items()}
-def grown(new):
-  days = scan.merge(running({"d1": 5, "d2": 3}), {"days": {day: entry["sessions"] for day, entry in running(new).items()}, "totals": ["t"]})
-  return [days.get(day, {"sessions": {}})["sessions"].get("t", {"models": {"m": [0]}})["models"]["m"][0] for day in ("d1", "d2", "d3")]
-assert [grown(new) for new in ({"d2": 8}, {"d2": 10}, {"d2": 6}, {"d1": 5, "d2": 3, "d3": 4}, {"d2": 7, "d3": 4})] == [[5, 3, 0], [5, 5, 0], [5, 3, 0], [5, 3, 4], [5, 3, 3]]
+def one(tokens, prompts=1, model="m", **more): return {"models": {model: ten(tokens)} if tokens else {}, "prompts": prompts, **more}
+def merged(old, counted={}, **sessions): return scan.merge({"d1": old}, {"days": {"d1": sessions}, "counted": counted}).get("d1", {})
+def total(sessions): return sum(map(scan.tokens_in, sessions.values()))
+
+assert total(merged(dict(a=one(100)), a=one(150))) == 150                                      # a session grows
+assert total(merged(dict(a=one(100)), b=one(150))) == 250                                      # one deleted, another begun
+assert merged(dict(a=one(100, 5)), a=one(40, 1)) == {"a": one(100, 5)}                         # partly deleted
+assert merged(dict(a=one(100, 1, "codex")), a=one(100, 1, "real")) == {"a": one(100, 1, "real")}  # renamed, not doubled
+assert merged(dict(a=one(100, 5)), a=one(150, 1)) == {"a": one(150, 5)}                        # prompts never shrink
+assert merged(dict(a=one(100, 1)), a=one(0, 3)) == {"a": one(100, 3)}
+assert merged(dict(a=one(100, quiet=True)), a=one(150)) == merged(dict(a=one(100)), a=one(150, quiet=True)) == {"a": one(150)}
+assert scan.merge({"d0": {"a": one(1)}}, {"days": {}, "counted": {}}) == {"d0": {"a": one(1)}}   # a day all gone
+# Prompts without their session count until it is found.
+assert merged(dict(a=one(0, 3, typed=True)), a=one(0, 2, typed=True)) == {"a": one(0, 3, typed=True)}
+assert merged(dict(a=one(0, 3, typed=True), b=one(5)), {"d1": {}}) == {"b": one(5)}
+
+# What is counted again replaces what was, except for models that now go elsewhere.
+old = {"d1": {"a": {"models": {"m": ten(5), "gone": ten(7)}, "prompts": 1}, "b": one(9, 2, "gone")}}
+assert scan.recounted(old, {"counted": {"d1": {"a": one(4)}}}) == {"d1": {"a": {"models": {"m": ten(4), "gone": ten(7)}, "prompts": 1}, "b": one(9, 2, "gone")}}
+assert scan.recounted(old, {"counted": {}}) == old
 
 # Every price in the list is whole, and none is missing for long requests only.
 listed = json.loads((scan.HERE / "prices.json").read_text())
@@ -43,9 +40,10 @@ full = {"input": 9, "output": 8, "read": 0}
 mine = scan.with_own(shared, {"models": {"a": full}, "local": {"x": full}, "eur_per_usd": 0.9, "other": 1})
 assert mine == {"models": {"a": full, "b": {"input": 3}}, "local": {"x": full}, "eur_per_usd": 0.9}
 # An entry that isn't complete, or isn't numbers, is left out instead of making something free or failing.
-for bad in ({"input": 9}, dict(full, input="9"), dict(full, read=-1), dict(full, output=True), dict(full, long={"input": 1}, long_over=5), dict(full, long=dict(full, write=1), long_over=5), {**full, "from": {"2027-01-01": {"input": 1}}}, 7):
+for bad in ({"input": 9}, dict(full, input="9"), dict(full, read=-1), dict(full, output=True), dict(full, long={"input": 1}, long_over=5), dict(full, long=dict(full, write=1), long_over=5), *({**full, "from": change} for change in ([], {"2027-01-01": {"input": 1}}, {"20270101": full}, {"2027-01-01": {**full, "long": None}}, {"2027-01-01": {**full, "long_over": 5}})), 7):
   with contextlib.redirect_stderr(io.StringIO()) as said: assert scan.with_own(shared, {"models": {"a": bad}, "eur_per_usd": "1"}) == shared
   assert "prices: a" in said.getvalue()
+dated = {**full, "from": {"2027-01-01": full}}; assert scan.with_own(shared, {"models": {"a": dated}})["models"]["a"] == dated
 assert shared["models"]["a"] == {"input": 1, "write": 2} and scan.with_own(shared, {}) == shared
 
 # Long Codex requests, in each form its files have used; a repeated line counts once, a short request not at all.
@@ -69,16 +67,23 @@ assert [(a["id"], a["failed"]) for a in shown["agents"]] == [("claude", True)] a
 # An announced price starts on its day.
 assert [scan.price_of("agy", "gemini-3.8-flash-high", day)["input"] for day in ("2026-12-31", "2027-01-01")] == [0.75, 1.5] and scan.price_of("agy", "gemini-4-carbon", "2027-01-12")["write"] == 5
 
-# A saved file with impossible numbers is refused, never shown.
-def held(one, zones=[[0, ""]]): return json.dumps({"version": 2, "complete": True, "zones": zones, "days": {"2026-12-10": {"sessions": {"a": one}}}})
-fine = {"models": {"m": [1, 1, 1, 5, 0, 0, 0, 0, 5, 0]}, "prompts": 1, "items": ["x"]}
-wrong = [{**fine, "models": {"m": ten}} for ten in ([1] * 8, [-1] + [0] * 9, [1.5] + [0] * 9, [0] * 8 + [1, 0], None)] + [{**fine, "items": [[]]}, {**fine, "prompts": True}, {"prompts": 1}]
-for text, good in [(held(fine), True)] + [(held(one), False) for one in wrong] + [(held(fine).replace("[1, 1", "[1e400, 1"), False), (held(fine, []), False), (held(fine, [["0", ""]]), False)]:
-  scan.STATE.joinpath("codex.json").write_text(text)
-  try: scan.saved_history("codex"); read = True
-  except ValueError: read = False
-  assert read == good, text
-scan.STATE.joinpath("codex.json").unlink()
+# A saved file with something impossible in it is refused, never shown or written over.
+def refused(name, read, text):
+  scan.STATE.joinpath(name).write_text(text)
+  try: read()
+  except ValueError: return scan.STATE.joinpath(name).read_text() == text
+  finally: scan.STATE.joinpath(name).unlink()
+  return False
+def held(one, day="2026-12-10", **more): return json.dumps({"version": 2, "complete": True, "at": 0, "zones": [[0, ""]], "days": {}, "counted": {day: {"a": one}}, **more})
+fine = {"models": {"m": [1, 1, 1, 5, 0, 0, 0, 0, 5, 0]}, "prompts": 1}
+wrong = [held({**fine, "models": {"m": t}}) for t in ([1] * 8, [-1] + [0] * 9, [1.5] + [0] * 9, [0] * 8 + [1, 0], None)]
+wrong += [held({**fine, "prompts": True}), held({"prompts": 1}), held({**fine, "quiet": 1}), held(fine, "20261210"), held(fine, zones=[]), held(fine, zones=[["0", ""]]), held(fine, at=None), held(fine, days=[]), held(fine).replace("[1, 1", "[1e400, 1"), "[]", "{"]
+assert not refused("codex.json", lambda: scan.saved_history("codex"), held(fine)) and all(refused("codex.json", lambda: scan.saved_history("codex"), text) for text in wrong)
+reply = ["m", "2026-12-10", 1, 1, 1, 5, 5, 1.5, "x", False, ["a"]]
+def kept(**more): return json.dumps({"version": 2, "replies": {"r": reply}, "prompts": {"p": ["2026-12-10", "a", None]}, "totals": {"t": ["s", "a", "2026-12-10", None, {"m": [1, 0, 0, 0]}]}, **more})
+wrong = [kept(replies={"r": reply[:i] + [bad] + reply[i + 1:]}) for i, bad in ((0, 1), (1, "x"), (2, -1), (3, 1.5), (6, 6), (7, "now"), (8, None), (9, 0), (10, "oops"), (10, []))]
+wrong += [kept(replies=[]), kept(replies={"r": []}), kept(prompts={"p": ["2026-12-10", 1, None]}), kept(totals={"t": ["s", "a", "2026-12-10", None, {"m": [1]}]}), kept().replace("1.5", "NaN"), kept().replace("1.5", "1e999")]
+assert not refused("replies.json", scan.saved_replies, kept()) and [text for text in wrong if not refused("replies.json", scan.saved_replies, text)] == []
 
 price = {"input": 1, "output": 10, "read": 0.1, "write": 2, "long": {"input": 2, "output": 15, "read": 0.2, "write": 4}}
 m = 1000000

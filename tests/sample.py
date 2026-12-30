@@ -17,5 +17,5 @@ for agent, models in USE.items():
     if agent == "claude" and ago in (119, 120): used = None
     if used or used is None:
       day = (today - datetime.timedelta(ago)).isoformat()
-      days[day] = {"sessions": {f"{agent}{ago:03}{i}": {"models": used if not i and used else {}, "prompts": rnd.randint(1, 20)} for i in range(rnd.randint(1, 2))}}
-  with open(f"{out}/{agent}.json", "w") as handle: json.dump({"version": 2, "days": days, "complete": True, "zones": [[0, ""]]}, handle)
+      days[day] = {f"{agent}{ago:03}{i}": {"models": used if not i and used else {}, "prompts": rnd.randint(1, 20)} for i in range(rnd.randint(1, 2))}
+  with open(f"{out}/{agent}.json", "w") as handle: json.dump({"version": 2, "days": days, "counted": {}, "complete": True, "at": 0, "zones": [[0, ""]]}, handle)
