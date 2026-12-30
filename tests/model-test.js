@@ -122,7 +122,13 @@ exact(last(busy, "", "local/small", "cost"), [[0.5, 0.5, "used"], [0.5, 0.5, "us
 // The stack: what each agent has of a column adds up to it, in an order of its own; savings aren't in it under Cost.
 const by = (p, scope, metric, range) => M.trend(p, scope, metric, range, "").cells.slice(-1)[0].by
 exact([by(busy, all, "tokens", "365"), by(busy, all, "cost", "365"), by(busy, { agent: "codex", model: "" }, "tokens", "365")], [{ claude: 10, codex: 6, local: 2 }, { claude: 3, codex: 2 }, { codex: 6 }])
-exact([M.families(M.trend(busy, all, "tokens", "365", "").cells), M.families(M.trend(busy, all, "cost", "365", "").cells), M.families([]), M.families([{ by: { local: 2 } }])], [["claude", "codex", "local"], ["claude", "codex"], [], []])
+const four4 = ["claude", "codex", "agy", "local"], shades = (cells, agents) => M.families(cells, agents).map(f => [f.id, f.slot])
+exact([shades(M.trend(busy, all, "tokens", "365", "").cells, four4), shades(M.trend(busy, all, "cost", "365", "").cells, four4), shades([], four4), shades([{ by: { local: 2 } }], four4)], [[["claude", 0], ["codex", 1], ["local", 3]], [["claude", 0], ["codex", 1]], [], []])
+// Of five the three largest over all bars stay, in their usual order, and the rest are one; nothing is lost.
+const five = [{ by: { claude: 1, codex: 9, agy: 2 } }, { by: { claude: 7, opencode: 3, local: 4 } }], split = M.families(five, M.FAMILIES)
+exact(split, [{ id: "claude", ids: ["claude"], slot: 0 }, { id: "codex", ids: ["codex"], slot: 1 }, { id: "local", ids: ["local"], slot: 2 }, { id: "other", ids: ["agy", "opencode"], slot: 3 }])
+exact(five.map(c => split.map(f => M.familyPart(c, f))), [[1, 9, 0, 2], [7, 0, 4, 3]])
+exact(shades(five.slice(1), M.FAMILIES), [["claude", 0], ["opencode", 1], ["local", 2]])
 for (const metric of ["tokens", "cost", "prompts"]) for (const c of bar(all, metric, "30")) same(Object.values(c.by).reduce((a, b) => a + b, 0).toFixed(6), c.value.toFixed(6))
 // Trend for local models alone is their savings, by agent as by model; and days with prompts only are marked with a model chosen too.
 same([bar({ agent: "local", model: "" }, "cost", "7"), bar({ agent: "", model: "local/small" }, "cost", "7")].map(c => c.reduce((t, x) => t + x.value, 0).toFixed(2)), ["0.30", "0.30"])

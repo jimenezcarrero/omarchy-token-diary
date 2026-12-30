@@ -1,0 +1,52 @@
+# Accuracy test
+
+Invented sessions with totals counted by hand, for this plugin and for any other program that counts coding agents' tokens. It asks one question: after a session is branched, archived, deleted or counted again, is every day still right?
+
+Nothing here is anybody's real data, and nothing goes online.
+
+## What is in it
+
+- `accuracy.py` writes the files that Claude Code, Codex, Gemini (Antigravity), pi and OpenCode would leave in a home folder. Each case has one or more steps, and each step is the whole home at that time.
+- `expected.csv` holds what is right after each step, by day, agent, model and kind of token. It was written by hand from the sessions, not by a program.
+
+A program counts after every step and may keep what it saved from one step to the next. Between cases it starts afresh. A case is right only if every figure of every step is, with nothing missing and nothing extra.
+
+## What counts as right
+
+- **Input** is what didn't come from the cache, **read** what did, **write** what was stored in it. **Output** includes thinking.
+- A request counts **once**, on the day it was made, however many files hold a copy of it.
+- What was counted **stays** when its session is deleted.
+- The day is the one where the computer was when it was counted. The time zone of each step is in `steps.csv`; travelling moves nothing that was counted before.
+- The **agent** is the one whose service the request went to: `claude`, `codex`, `agy` (Gemini), `opencode` (OpenCode's own plans) or `local`.
+
+## This plugin
+
+```bash
+python3 tests/accuracy/accuracy.py
+```
+
+It needs bubblewrap, as the plugin does. The result of this version: **22 of 22 right**.
+
+The test and the plugin have the same author, so the plugin was corrected until it passed. That makes this a check that anyone can repeat, not an independent ranking.
+
+## Another program
+
+```bash
+python3 tests/accuracy/accuracy.py export some-new-folder
+```
+
+For each line of `steps.csv` in that folder, in order, give the program that home, count, and write down the results in the form of `expected.csv`. Keep the program's own saved data between the steps of a case. If it only looks some days back, give a first day after the folder's name: `export some-new-folder 2027-02-01`.
+
+```bash
+python3 tests/accuracy/accuracy.py check results.csv
+```
+
+Add the first day here too if you gave one. A case the program isn't made for has the single line `case-name,,unsupported,,,,,,`, and is listed apart, not as wrong. `accuracy.py results` prints this plugin's own results as an example.
+
+Results from other programs are welcome as an issue, with the program's version. They would be listed here as reported by their author. Please run a program you don't know in a sandbox or a virtual machine.
+
+## What it doesn't cover
+
+- **Cost:** prices change and programs choose them differently.
+- **Requests that no reply shows,** which only appear in Claude Code's running total.
+- **Known to be wrong here:** sessions that Codex branched before its version 0.158, which can count twice; and an OpenCode branch whose original was deleted before the first count, which lacks the part they shared.

@@ -3,6 +3,7 @@
 
   usage-scan              scan every agent, update the saved history, print the page's data
   usage-scan --saved      print the page's data from the saved history, without scanning
+  usage-scan --daily      scan like the first form if that wasn't done in the last day, and print nothing
   usage-scan --agent ID   one agent's scan (what the first form runs, read-only and offline)
 
 Only the state folder is written, and only with times, model names, counts, time zones, and short hashes of the ids of
@@ -15,7 +16,7 @@ HERE = Path(__file__).resolve().parent.parent
 # Omarchy's collectors, as they were in 4.6.3: see the README there.
 ROOT = str(HERE / "omarchy")
 STATE = Path(os.environ.get("USAGE_STATE") or Path.home() / ".local/state/agents-usage")
-AGENTS = {"claude": "Claude", "codex": "Codex", "agy": "Gemini", "local": "Local"}
+AGENTS = {"claude": "Claude", "codex": "Codex", "agy": "Gemini", "opencode": "OpenCode", "local": "Local"}
 PRICES = json.loads((HERE / "prices.json").read_text())
 # Prices of one's own, in the same form. They win over the list above, which an update of the plugin replaces.
 OWN = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "agents-usage/prices.json"
@@ -109,7 +110,7 @@ def scan_agent(agent, saved):
   def seen(day, session, prompts, quiet=False):
     """What a session did on a day. A quiet one only holds tokens whose own session isn't known to have been in use
     that day, and doesn't count as a session."""
-    side, key = (counted, session) if isinstance(session, Kept) else (days, short(session))
+    side, key = (counted, session) if isinstance(session, Kept) else (days, session if isinstance(session, First) else short(session))
     entry = side.setdefault(day, {}).setdefault(key, {"models": {}, "prompts": 0, "quiet": True})
     entry["prompts"] += prompts
     if not quiet: entry.pop("quiet", None)
@@ -117,6 +118,20 @@ def scan_agent(agent, saved):
 
   # A session's hash, in a row that comes from what is kept. One from a running total stands for many requests.
   class Kept(str): total = False
+
+  # pi and omp copy a session's replies into its branches, and the collector gives them to a branch once their own session
+  # is deleted. So each stays with the session it was first counted in, whose hash this is.
+  class First(str): pass
+  class Sent(int): key = ""
+  first, pi_rows = saved["first"], collectors._pi_rows
+  def on_pi_rows(*args):
+    for line, key, row, asks, taken in pi_rows(*args):
+      # Without an id of its own a line can't be told from another.
+      if {"path", "line"}.isdisjoint(key[:3]):
+        row = row._replace(input_tokens=Sent(row.input_tokens))
+        row.input_tokens.key = hashlib.sha256(json.dumps(["pi", *key]).encode("utf-8", "surrogatepass")).hexdigest()[:24]
+      yield line, key, row, asks, taken
+  collectors._pi_rows = on_pi_rows
 
   # Claude Code writes how long each cache write is kept, which the collector doesn't pass on: a write takes it along.
   class Write(int): brief = 0
@@ -244,6 +259,9 @@ def scan_agent(agent, saved):
 
   # A row is one request, so its prompt length says which price applies. Part of a running total is many.
   def on_row(self, row, model):
+    # OpenCode's plans can also be used through Codex's kind of requests, which Codex's collector takes for its own.
+    if agent == "codex" and row.provider in ("opencode", "opencode-go"): return
+    if key := getattr(row.input_tokens, "key", ""): row = row._replace(session=First(first.setdefault(key, short(row.session))))
     row_long[0] = not getattr(row.session, "total", False) and is_long(model, row.input_tokens + row.cache_read + row.cache_write)
     try: return add_row(self, row, model)
     finally: row_long[0] = None
@@ -312,7 +330,7 @@ def scan_agent(agent, saved):
     prompt_only_days(collectors, module, {*days, *known}, lambda day, session: seen(day, session, 1).update(typed=True))
   lifetime = found["stats"].get("modelUsage") or {}
   print(json.dumps({"agent": agent, "complete": bool(found["complete"]), "lifetime": lifetime, "kept": kept if agent == "claude" else None, "known": sorted(known),
-    "counted": dict(sorted(counted.items())), "days": dict(sorted(days.items()))}))
+    "first": first, "counted": dict(sorted(counted.items())), "days": dict(sorted(days.items()))}))
 
 
 def codex_lines(collectors, path):
@@ -454,14 +472,17 @@ def saved_replies():
 
 
 def saved_history(agent):
-  """The saved days. `at` is when they were last counted, and `zones` where the computer was since when."""
+  """The saved days. `at` is when they were last counted, `zones` where the computer was since when, and `first` the
+  session that each of pi's and omp's replies was first counted in."""
   path = STATE / f"{agent}.json"
-  if not path.exists(): return {"days": {}, "counted": {}, "complete": True, "at": 0, "zones": [[0, zone()]]}
+  if not path.exists(): return {"days": {}, "counted": {}, "complete": True, "at": 0, "zones": [[0, zone()]], "first": {}}
   def tokens(ten): return len(ten) == 10 and all(map(count, ten)) and ten[8] <= ten[3] and ten[9] <= ten[7]
   def session(one): return count(one["prompts"]) and all(map(tokens, one["models"].values())) and all(one.get(flag, True) is True for flag in ("quiet", "typed"))
   def days(side): return all(is_day(day) and all(map(session, sessions.values())) for day, sessions in side.items())
-  return checked(path, lambda value: type(value["complete"]) is bool and count(value["at"]) and bool(value["zones"]) and all(count(since) and type(name) is str for since, name in value["zones"])
-    and days(value["days"]) and days(value["counted"]))
+  def owned(first): return all(type(key) is type(session) is str for key, session in first.items())
+  value = checked(path, lambda value: type(value["complete"]) is bool and count(value["at"]) and bool(value["zones"]) and all(count(since) and type(name) is str for since, name in value["zones"])
+    and days(value["days"]) and days(value["counted"]) and owned(value.get("first", {})))
+  return {"first": {}, **value}
 
 
 def write(path, value):
@@ -498,7 +519,7 @@ def scan_all():
     # What was done since the last count was done here.
     if saved["zones"][-1][1] != zone(): saved["zones"].append([saved["at"] + 1, zone()])
     with tempfile.TemporaryFile("w+") as known:
-      json.dump({"zones": saved["zones"], "kept": saved["kept"]}, known)
+      json.dump({name: saved[name] for name in ("zones", "kept", "first")}, known)
       known.seek(0)
       running[agent] = saved, subprocess.Popen(sandboxed(agent), stdin=known, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
   for agent, (saved, process) in running.items():
@@ -506,7 +527,7 @@ def scan_all():
       scan = json.loads(process.communicate(timeout=120)[0])
       if process.returncode: raise ValueError
       if scan["kept"]: write(STATE / "replies.json", {"version": 2, **scan["kept"]})
-      write(STATE / f"{agent}.json", {"version": 2, "days": merge(saved["days"], scan), "counted": scan["counted"], "complete": scan["complete"], "at": int(time.time()), "zones": saved["zones"]})
+      write(STATE / f"{agent}.json", {"version": 2, "days": merge(saved["days"], scan), "counted": scan["counted"], "complete": scan["complete"], "at": int(time.time()), "zones": saved["zones"], "first": scan["first"]})
     except (ValueError, OSError, subprocess.TimeoutExpired):
       process.kill()
       problems[agent] = "failed"
@@ -541,15 +562,27 @@ def page(problems):
     "activity": activity, "models": models, "pricesReadOn": PRICES["read_on"], "eurPerUsd": PRICES.get("eur_per_usd")}
 
 
+def due():
+  """Whether a day has passed since the last count. An agent that can't be counted doesn't make it due again."""
+  def at(agent):
+    try: return saved_history(agent)["at"]
+    except (ValueError, OSError): return 0
+  return not 0 <= time.time() - max(map(at, AGENTS)) < 86400
+
+
 def main():
   if sys.argv[1:2] == ["--agent"]:
     if os.environ.get("USAGE_SANDBOX") != "1": os.execvp("bwrap", sandboxed(sys.argv[2]))
     known = "" if sys.stdin.isatty() else sys.stdin.read()
-    return scan_agent(sys.argv[2], json.loads(known) if known else {"kept": KEPT, "zones": [[0, zone()]]})
+    return scan_agent(sys.argv[2], json.loads(known) if known else {"kept": KEPT, "zones": [[0, zone()]], "first": {}})
   STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
   if sys.argv[1:] == ["--saved"]: return print(json.dumps(page({}), separators=(",", ":")))
+  daily = sys.argv[1:] == ["--daily"]
   with open(STATE / "lock", "w") as lock:
-    fcntl.flock(lock, fcntl.LOCK_EX)
+    # One that is counting now is as good as this one.
+    try: fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if daily else 0))
+    except BlockingIOError: return
+    if daily: return scan_all() if due() else None
     print(json.dumps(page(scan_all()), separators=(",", ":")))
 
 

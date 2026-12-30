@@ -91,10 +91,10 @@ ShellRoot {
   // The agents in each bar: from the bottom up in one order, together as high as the bar, and named under the chart.
   function stacksRight(name, families) {
     var all = seen("usageTrendStack"), cells = root.page.cells, bars = seen("usageTrendBar").filter(function(b) { return b.modelData.value > 0 })
-    check(name + ": the agents stacked", root.page.stacked.join() === families && bars.length > 0 && bars.every(function(b) {
+    check(name + ": the agents stacked", root.page.stacked.map(function(f) { return f.id }).join() === families && bars.length > 0 && bars.every(function(b) {
       var own = all.filter(function(s) { return s.parent === b }), top = 0
       return own.length === root.page.stacked.length && own.every(function(s, i) {
-        var due = b.height * (cells[b.index].by[root.page.stacked[i]] || 0) / cells[b.index].value, fits = s.modelData === root.page.stacked[i] && Math.abs(b.height - s.y - s.height - top) < 0.6 && Math.abs(s.height - due) <= 1.1
+        var due = b.height * Model.familyPart(cells[b.index], root.page.stacked[i]) / cells[b.index].value, fits = s.modelData.id === root.page.stacked[i].id && Math.abs(b.height - s.y - s.height - top) < 0.6 && Math.abs(s.height - due) <= 1.1
         top += s.height; return fits
       }) && Math.abs(top - b.height) <= 1 }))
     check(name + ": each agent named", seen("usageFamily").length === (root.page.stacked.length > 1 ? root.page.stacked.length : 0))
@@ -256,7 +256,7 @@ ShellRoot {
       check("it says how much the tallest is", root.texts(root.page.content).some(function(t) { return t.indexOf("Tallest: ") === 0 })); shoot("trend", function() { root.page.cursor = root.page.cells.length - 1 })
     },
     function() {
-      var c = root.page.cells[root.page.cursor], due = root.page.stacked.filter(function(id) { return c.by[id] > 0 }).map(function(id) { return root.page.agentName(id) + " " + Model.tokens(c.by[id]) }).join(" · ")
+      var c = root.page.cells[root.page.cursor], due = root.page.stacked.filter(function(f) { return Model.familyPart(c, f) > 0 }).map(function(f) { return root.page.familyName(f) + " " + Model.tokens(Model.familyPart(c, f)) }).join(" · ")
       check("the line says each agent's part", due.indexOf(" · ") > 0 && root.texts(root.page.content).some(function(t) { return t.slice(-due.length) === due })); shoot("trend-line", function() { root.page.cursor = -1; root.page.chosenMetric = "cost" })
     },
     function() { root.stands("cost"); root.stacksRight("cost", "claude,codex,agy"); shoot("trend-cost", function() { root.page.chosenMetric = "tokens"; root.press(["?"]) }) },

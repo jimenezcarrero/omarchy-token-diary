@@ -28,6 +28,10 @@ wtype -k Escape; sleep 1.5; grim "$OUT/5-back-in-menu.png"
 call jimenezcarrero.agents-usage open; sleep 0.8; wtype aaa; sleep 0.2; wtype tttt; sleep 0.2; wtype vv; sleep 0.2; wtype g; sleep 0.8; grim "$OUT/7-models-keys.png"
 wtype -k Left; sleep 0.2; wtype -k Left; sleep 0.2; for _ in {1..20}; do wtype -k Down; done; sleep 0.4; grim "$OUT/7b-down.png"; wtype -k Return; sleep 0.8; wtype -k Home; sleep 0.4; grim "$OUT/8-model-and-day.png"; wtype -k Next; sleep 0.4; grim "$OUT/8b-pagedown.png"
 wtype -k Escape; sleep 0.3; wtype -k Escape; sleep 0.3; wtype -k Escape; sleep 0.3; wtype -k Escape; sleep 0.8; grim "$OUT/6-closed.png"
+# Counting once a day is off until its line in Customise is chosen, and then it counts with the page closed too.
+daily() { echo "DAILY $1: $(jq -c '[.bar.layout.right[] | .countDaily // false]' ~/.config/omarchy/shell.json) $(( $(jq .at ~/.local/state/agents-usage/claude.json) > $2 ))"; }
+call jimenezcarrero.agents-usage open; sleep 3; daily "at first" 0; jq -c '.at = 1' ~/.local/state/agents-usage/claude.json >"$OUT/at"; for f in ~/.local/state/agents-usage/{claude,codex,agy,opencode,local}.json; do [[ ! -e $f ]] || { jq -c '.at = 1' "$f" >"$OUT/at"; cp "$OUT/at" "$f"; }; done; rm -f "$OUT/at"
+wtype c; sleep 0.5; for _ in {1..14}; do wtype -k Down; done; wtype -k Up; sleep 0.3; grim "$OUT/9-daily.png"; daily "before the key" 1; wtype -k Return; sleep 4; grim "$OUT/9b-daily-on.png"; daily "after it" 1
 # Themes switched the way omarchy-theme-set does it, with the page open. THEMES="a b" to choose.
 [[ -z ${THEMES:-} ]] || { call jimenezcarrero.agents-usage open; sleep 1; wtype aaa; sleep 0.3; wtype ttt; sleep 0.5; }
 for name in ${THEMES:-}; do
@@ -39,8 +43,9 @@ chmod +x "$work/inner.sh"
 cd "${OMARCHY_REPO:?a checkout of omacom/omarchy, for its hidden session}"
 env -u USAGE_STATE HOME="$home" XDG_STATE_HOME= XDG_CONFIG_HOME= XDG_CACHE_HOME= XDG_DATA_HOME= OUT="$out" OMARCHY_PATH=/usr/share/omarchy PATH="/usr/share/omarchy/bin:$PATH" \
   timeout 80 ./test/headless timeout 60 bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp --bind "$work" "$work" --bind "$out" "$out" --ro-bind "$home/.local/state/omarchy/agents/usage" "$home/.local/state/omarchy/agents/usage" --tmpfs /run/dbus --unshare-net --unshare-pid --die-with-parent \
-  dbus-run-session -- "$work/inner.sh" 2>&1 | tail -20
+  dbus-run-session -- "$work/inner.sh" 2>&1 | tee "$out/said" | tail -24
 grep -E "WARN|ERROR" "$out/shell.log" | grep -iE "usage|Model.js|Entry" | sort | uniq -c | head -20 || true
 for shot in "${shots[@]}"; do [[ -s $out/$shot.png ]] || { echo "FAIL: no picture $shot"; exit 1; }; done
+grep -qF 'DAILY before the key: [false] 0' "$out/said" && grep -qF 'DAILY after it: [true] 1' "$out/said" || { echo "FAIL: counting once a day"; exit 1; }
 ! grep -E "TypeError|ReferenceError|not a type" "$out/shell.log" || exit 1
 echo ok

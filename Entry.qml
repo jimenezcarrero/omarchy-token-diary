@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Io
 import qs.Commons
 import qs.Ui
 import qs.plugins.agents as Stock
@@ -30,6 +31,22 @@ Stock.Panel {
     ownModels.menuShell.inner = bar.shell
     bar.shell = ownModels.menuShell
   }
+
+  // With "Count once a day" on, also while the page stays closed: agents delete old sessions. The script only counts when
+  // a day has passed, whoever counted last. An hour's wait and not a day's, as the clock stands still while asleep.
+  readonly property bool daily: !!settings && settings.countDaily === true
+  function setDaily(on) {
+    if (bar && bar.shell) bar.shell.updateEntryInline(moduleName, Object.assign({}, settings || {}, { countDaily: on }))
+  }
+  Timer {
+    objectName: "usageDaily"
+    interval: 3600000
+    running: root.daily
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: counting.running = true
+  }
+  Process { id: counting; command: ["nice", "-n", "19", String(Qt.resolvedUrl("bin/usage-scan")).replace(/^file:\/\//, ""), "--daily"] }
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 

@@ -258,13 +258,21 @@ function trend(page, scope, metric, range, from, to) {
   return { columns: span.columns, weekly: span.weekly, cells: cells }
 }
 
-// The agents in the bars, always in this order from the bottom up, so each keeps its place and shade.
-var FAMILIES = ["claude", "codex", "agy", "local"]
-function families(cells) {
-  var used = FAMILIES.filter(function(id) { return cells.some(function(cell) { return cell.by && cell.by[id] > 0 }) })
+// What the bars are split into, from the bottom up: always the same order. `slot` is its shade, of four. An agent keeps
+// its own while no more than four are on record; of more than that in the bars, the three largest do and the rest are one.
+var FAMILIES = ["claude", "codex", "agy", "opencode", "local"]
+function families(cells, agents) {
+  var known = FAMILIES.filter(function(id) { return agents.indexOf(id) >= 0 })
+  function total(id) { return sum(cells.map(function(cell) { return cell.by && cell.by[id] || 0 })) }
+  var used = known.filter(function(id) { return total(id) > 0 })
   // One alone is no stack.
-  return used.length > 1 ? used : []
+  if (used.length < 2) return []
+  if (used.length <= 4) return used.map(function(id, n) { return { id: id, ids: [id], slot: known.length <= 4 ? known.indexOf(id) : n } })
+  var top = used.slice().sort(function(a, b) { return total(b) - total(a) }).slice(0, 3)
+  return used.filter(function(id) { return top.indexOf(id) >= 0 }).map(function(id, n) { return { id: id, ids: [id], slot: n } })
+    .concat({ id: "other", ids: used.filter(function(id) { return top.indexOf(id) < 0 }), slot: 3 })
 }
+function familyPart(cell, family) { return sum(family.ids.map(function(id) { return cell.by && cell.by[id] || 0 })) }
 
 // How the range compares with the same number of days before it: 0.25 is a quarter more. Null where that would
 // mislead: the agent's record starts later, or either period has days with no tokens left or no price.

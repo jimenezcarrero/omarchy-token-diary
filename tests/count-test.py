@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Counts invented sessions with the real script, from the agents' files to the page's rows: sandbox, collectors, saved
 history and prices. Each home is thrown away. Needs bubblewrap."""
-import datetime, importlib.machinery, importlib.util, json, os, pathlib, shutil, sqlite3, stat, subprocess, sys, tempfile
+import datetime, fcntl, importlib.machinery, importlib.util, json, os, pathlib, shutil, sqlite3, stat, subprocess, sys, tempfile, time
 from compression import zstd
 sys.dont_write_bytecode = True
 root = pathlib.Path(__file__).resolve().parent.parent; script = root / "bin/usage-scan"
@@ -209,6 +209,41 @@ def tests():
   (menu / "codex.json").unlink(); assert compare(claude=(101, 20))[0] == 1   # a menu that stopped counting, right about its own days
   (h / ".claude/projects/p/a.jsonl").unlink(); assert compare(claude=(101, 0))[0] == 1   # what is only saved isn't read
   assert saved == {f.name: f.read_bytes() for f in (h / "state").glob("*.json")}
+
+  # Once a day: not again within one, nor while another count runs, nor for the one agent that can't be counted.
+  h = home(); claude(h, "a", [reply("a", "1", (1000, 100, 0, 0))]); state = h / "state"
+  def daily(zone="UTC"):
+    done = subprocess.run([script, "--daily"], env={"HOME": str(h), "USAGE_STATE": str(state), "PATH": "/usr/bin:/bin", "TZ": zone}, capture_output=True, text=True); assert (done.returncode, done.stdout) == (0, ""), done.stderr
+    return sum(r[3] for r in rows(count(h, "--saved", zone=zone)))
+  def ago(hours, *agents):
+    for agent in agents: old = json.loads((state / f"{agent}.json").read_text()); (state / f"{agent}.json").write_text(json.dumps({**old, "at": int(time.time() - hours * 3600)}))
+  every = ("claude", "codex", "agy", "opencode", "local")
+  assert daily() == 1000; claude(h, "a", [reply("a", "2", (5, 0, 0, 0))], "a"); assert daily() == 1000
+  ago(23, *every); assert daily() == 1000; ago(25, *every[1:]); assert daily() == 1000; ago(25, "claude")
+  with open(state / "lock", "w") as held: fcntl.flock(held, fcntl.LOCK_EX); assert daily() == 1000
+  assert daily() == 1005; claude(h, "a", [reply("a", "3", (7, 0, 0, 0))], "a"); ago(-48, *every); assert daily() == 1012   # a clock that was wrong
+  (state / "codex.json").write_text("{half"); claude(h, "a", [reply("a", "4", (9, 0, 0, 0))], "a"); assert daily() == 1012
+
+  # Which session a pi reply was first counted in is saved whole, or that agent isn't counted; a history from before has none.
+  sys.path.insert(0, str(root / "tests/accuracy")); import accuracy
+  h = home(); steps = accuracy.cases()["pi-branch"]; due = [(DAY, "claude", OPUS, 1030, 103, 0, 0)]; saved = h / "state/claude.json"
+  accuracy.write(h, steps[0]); count(h); old = json.loads(saved.read_text()); assert len(old["first"]) == 1 and all(len(key) == 24 for key in old["first"]); del old["first"]; saved.write_text(json.dumps(old))
+  for step in steps[1:]: accuracy.write(h, step); page = count(h); assert rows(page) == due and (prompts(page), sessions(page)) == (2, 2)
+  whole = saved.read_text(); saved.write_text(json.dumps({**json.loads(whole), "first": {"x": 1}})); before = saved.read_text(); assert [a["failed"] for a in count(h)["agents"]] == [True] and saved.read_text() == before
+  saved.write_text(whole); assert rows(count(h)) == due
+
+  # Somebody else's results for accuracy.py: only its own form is read, and one figure off is seen.
+  import contextlib, io
+  sheet = base / "results.csv"; right = (root / "tests/accuracy/expected.csv").read_text()
+  def said(text):
+    sheet.write_text(text)
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+      try: return accuracy.main(["check", str(sheet)]), out.getvalue()
+      except SystemExit as stop: return None, str(stop)
+  line = "claude-equal,1,2026-12-10,claude,claude-opus-5-6,1000,100,0,0\n"; assert right.count(line) == 1 and said(right)[0] is True
+  for text in (right.replace(line, ""), right.replace(line, line.replace("1000", "1001")), right + line.replace("claude,", "codex,", 1), right + line.replace("12-10", "12-11")): assert said(text)[0] is False
+  assert said(right.replace(line, "claude-equal,,unsupported,,,,,,\n"))[0] is True and said(right + line.replace("12-10", "12-11").replace("1000,100", "0,0"))[0] is True
+  for text in (right + line, right + "claude-equal,,unsupported,,,,,,\n", right + "x" + line, right + line.replace(",1,", ",2,"), right + line.replace("1000", "-1"), right + line.replace("1000", "1e3"), right + line.replace("opus", "\x1b[2J"), right + '"', right[1:], ""): assert said(text)[0] is None, text[-90:]
 
   # The sandbox: the disk can't be written, and there is no way out.
   os.environ["USAGE_STATE"] = str(h / "state"); loader = importlib.machinery.SourceFileLoader("scan", str(script))

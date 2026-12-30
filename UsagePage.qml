@@ -106,9 +106,10 @@ Panel {
   readonly property var grid: counted && byModel ? Model.modelGrid(counted, agent, metric, range, from, to, sortBy, ascending, model) : null
   readonly property var bars: counted && view === "trend" ? Model.trend(counted, scope, metric, range, from, to) : null
   // Trend stacks the agents where it shows all of them, and not one model's part.
-  readonly property var stacked: bars && agent === "" && model === "" ? Model.families(bars.cells) : []
+  readonly property var stacked: bars && agent === "" && model === "" ? Model.families(bars.cells, page.agents.map(function(a) { return a.id })) : []
   // Shades of one colour: a theme's other colours are too alike in most themes.
-  function shade(id) { return Util.alpha(plot, [1, 0.62, 0.38, 0.22][Math.max(0, Model.FAMILIES.indexOf(id))]) }
+  function shade(family) { return Util.alpha(plot, [1, 0.62, 0.38, 0.22][family.slot]) }
+  function familyName(family) { return family.id === "other" ? strings.t("trend.other") : agentName(family.id) }
   function agentName(id) { var one = page.agents.filter(function(a) { return a.id === id })[0]; return one ? one.name : id }
   readonly property var cells: grid ? grid.cells : bars ? bars.cells : counted ? Model.calendar(counted, scope, metric) : []
   readonly property int perColumn: grid ? Math.max(1, grid.rows.length) : bars ? 1 : 7
@@ -216,6 +217,7 @@ Panel {
   // Moves a line of the list up (-1) or down (1), or turns it on or off (0).
   function change(what, by) {
     if (what === "defaults") { if (!by) customise(Model.layout("")); return }
+    if (what === "daily") { if (!by) menu.setDaily(!menu.daily); return }
     // Also after a click, so the keys go on from there.
     line = what
     var next = { sections: sections, columns: columns }, kind = Model.placeOf(sections, what) < 0 ? "columns" : "sections"
@@ -224,7 +226,7 @@ Panel {
   }
   function toggleList() { picking = false; line = ""; customising = !customising }
   function nextLine(dy) {
-    var all = sections.concat(columns).map(function(one) { return one[0] }).concat(["defaults"])
+    var all = sections.concat(columns).map(function(one) { return one[0] }).concat(["daily", "defaults"])
     var next = all[line === "" ? 0 : Math.max(0, Math.min(all.length - 1, all.indexOf(line) + dy))]
     // Chosen anew even at the ends, which scrolls it back into view.
     line = ""
@@ -1268,10 +1270,10 @@ Panel {
                     Repeater {
                       model: root.stacked
                       Rectangle {
-                        required property string modelData
+                        required property var modelData
                         required property int index
-                        readonly property real below: Model.sum(root.stacked.slice(0, index).map(function(id) { return bar.modelData.by[id] || 0 }))
-                        readonly property real own: bar.modelData.by[modelData] || 0
+                        readonly property real below: Model.sum(root.stacked.slice(0, index).map(function(family) { return Model.familyPart(bar.modelData, family) }))
+                        readonly property real own: Model.familyPart(bar.modelData, modelData)
                         function up(value) { return bar.modelData.value > 0 ? Math.round(bar.height * value / bar.modelData.value) : 0 }
                         readonly property real full: up(below + own) - up(below)
                         objectName: "usageTrendStack"
@@ -1362,7 +1364,7 @@ Panel {
                 function told(cell) {
                   if (root.grid) return root.metric === "cost" && root.grid.rows[cell.row].local ? strings.t("model.saved").arg(root.shown(cell.value)) : root.shown(cell.value)
                   if (!root.bars) return whole(cell.value)
-                  if (root.stacked.length) return whole(cell.value) + "   " + root.stacked.filter(function(id) { return cell.by[id] > 0 }).map(function(id) { return root.agentName(id) + " " + root.shown(cell.by[id]) }).join(" · ")
+                  if (root.stacked.length) return whole(cell.value) + "   " + root.stacked.filter(function(family) { return Model.familyPart(cell, family) > 0 }).map(function(family) { return root.familyName(family) + " " + root.shown(Model.familyPart(cell, family)) }).join(" · ")
                   if (root.model === "") return whole(cell.value)
                   if (cell.part === null && !cell.value) return strings.t("model.unknown")
                   return strings.t("trend.part").arg(cell.part === null ? strings.t("model.unknown") : root.shown(cell.part)).arg(whole(cell.value))
@@ -1398,12 +1400,12 @@ Panel {
                     model: root.stacked
                     Row {
                       id: family
-                      required property string modelData
+                      required property var modelData
                       objectName: "usageFamily"
                       leftPadding: Style.space(10)
                       spacing: Style.space(4)
                       Rectangle { width: Style.space(10); height: width; radius: Style.space(2); color: root.shade(family.modelData); anchors.verticalCenter: parent.verticalCenter }
-                      Label { text: root.agentName(family.modelData); color: root.dim; font.pixelSize: Style.font.caption }
+                      Label { text: root.familyName(family.modelData) + (family.modelData.id === "other" ? " (" + family.modelData.ids.map(root.agentName).join(", ") + ")" : ""); color: root.dim; font.pixelSize: Style.font.caption }
                     }
                   }
                   Label { visible: !root.bars; text: strings.t("less"); color: root.dim; font.pixelSize: Style.font.caption }
@@ -1645,6 +1647,18 @@ Panel {
                   }
                 }
               }
+            }
+            // Saved with the menu's own settings, as it is the menu that counts then.
+            Button {
+              id: daily
+              objectName: "usageDailySwitch"
+              hasCursor: root.line === "daily"
+              onHasCursorChanged: if (hasCursor) keys.reveal(daily)
+              iconText: root.menu && root.menu.daily ? "󰄲" : "󰄱"
+              iconSize: Style.font.body
+              text: strings.t("customise.daily")
+              fontSize: Style.font.bodySmall
+              onClicked: root.change("daily", 0)
             }
             Row {
               id: listEnd

@@ -8,10 +8,10 @@ A plugin for the [Omarchy](https://omarchy.org) bar. It is Omarchy's own agents 
 
 ## What it shows
 
-- **Agents:** Claude Code, Codex, Gemini (Antigravity) and Omarchy's local models.
+- **Agents:** Claude Code, Codex, Gemini (Antigravity), OpenCode's own plans (Zen and Go) and Omarchy's local models.
 - **Totals** for today, 7, 30 or 90 days, 12 months, or any first and last day you choose in a calendar: tokens, cost, prompts, sessions, active days.
 - **Kinds of tokens:** new input, output, re-read context and cache writes. "Without re-read" leaves out the context that is only read again, often most of the tokens.
-- **Days,** with a bar for each week above them, **Models or Trend,** where each bar is split into Claude, Codex, Gemini and local models, and a table of models you can sort by any column, as values or as shares.
+- **Days,** with a bar for each week above them, **Models or Trend,** where each bar is split by agent, and a table of models you can sort by any column, as values or as shares.
 - **Local models:** what the same tokens would have cost from the maker, shown as money saved and never mixed with the cost.
 
 The cost is an estimate of what the API would charge, **not what you paid**. With a subscription you paid the subscription. OpenAI's record can lack cache writes, so the real figure may be somewhat higher.
@@ -19,6 +19,10 @@ The cost is an estimate of what the API would charge, **not what you paid**. Wit
 | Breakdown | Trend | Any dates |
 |---|---|---|
 | ![A sorted table of models](pictures/breakdown.png) | ![Bars over a year, each split into Claude, Codex, Gemini and local models](pictures/trend.png) | ![A calendar of three months with the days from 3 November to 17 December filled](pictures/dates.png) |
+
+## How accurate it is
+
+[A public test](tests/accuracy/README.md) has 22 cases of invented sessions with totals counted by hand: branched, archived, deleted, damaged, written twice, around midnight and in two time zones. This version gets every day of every case right, and you can run it yourself, also on another program.
 
 ## Install
 
@@ -60,13 +64,15 @@ omarchy-shell jimenezcarrero.agents-usage toggle
 | X | without re-read |
 | S, Shift+S | sort by the next column, turn the order round |
 | B / P | timeline or breakdown, values or share |
-| C | customise the page |
+| C | customise the page, or have it count once a day |
 | 0 | reset the filters |
 | R | count again |
 | ? | help: all the keys, and what the words mean |
 | Esc | back |
 
 **Customise,** the middle one of the three buttons at the top right, chooses the sections and columns and their order.
+
+**Count once a day** is also there, and off at first. Agents delete their old sessions, Claude Code after 30 days, and what was never counted is then lost. With this on, the menu counts once a day even if you never open the page.
 
 ## Prices
 
@@ -92,9 +98,9 @@ Your own prices go in `~/.config/agents-usage/prices.json`. They win over the pl
 
 ## What it reads and saves
 
-- **The count reads** what the agents keep on your computer, with a copy of Omarchy's own collectors: their session files, prompt history and settings. Those of other programs that use the same models, such as OpenCode and pi, count too. That happens in a sandbox: the disk is read-only and there is no internet connection. It counts only when the page is opened, or when you press R.
+- **The count reads** what the agents keep on your computer, with a copy of Omarchy's own collectors: their session files, prompt history and settings. Those of other programs that use the same models, such as OpenCode and pi, count too. That happens in a sandbox: the disk is read-only and there is no internet connection. It counts when the page is opened, when you press R, and once a day if you turn that on.
 - **How sure the figures are:** they are as good as what the agents write down. Where a record doesn't say how long Claude keeps a cache write, the dearer hour is assumed.
-- **It saves** days, model names, counts, your time zones, and short hashes of session ids in `~/.local/state/agents-usage/`. For Claude Code also one short line for each reply and prompt: its time, model, token counts, and hashes of its ids. Claude Code copies replies into a branched session and deletes old sessions, and with those lines each reply counts once and stays. They take about 1 MB for every 8,000 replies. Never prompts, answers, file names or project names. The history has no end date: it stays when an agent deletes its old sessions, until you delete it. The page shows the last 12 months.
+- **It saves** days, model names, counts, your time zones, and short hashes of session ids in `~/.local/state/agents-usage/`. For Claude Code also one short line for each reply and prompt: its time, model, token counts, and hashes of its ids. Claude Code copies replies into a branched session and deletes old sessions, and with those lines each reply counts once and stays. They take about 1 MB for every 8,000 replies. For pi, which copies replies too, a hash of each reply and of its session. Never prompts, answers, file names or project names. The history has no end date: it stays when an agent deletes its old sessions, until you delete it. The page shows the last 12 months.
 - **The count and the page send nothing** anywhere. The menu around them is Omarchy's own and does what it always does, such as asking the providers for your limits.
 
 ## For developers
@@ -102,6 +108,7 @@ Your own prices go in `~/.config/agents-usage/prices.json`. They win over the pl
 - `Entry.qml` loads the installed agents menu and adds the button, so Omarchy's own menu isn't copied or changed. `UsagePage.qml` draws the page, `Model.js` does its arithmetic, `bin/usage-scan` counts.
 - `omarchy/` holds the parts of Omarchy 4.6.3 that read the agents' files, unchanged and with their licence. The count uses these and not the installed ones, which Omarchy is rewriting in another language.
 - `node tests/model-test.js`, `node tests/filter-test.js` and `python3 tests/scan-test.py` are quick and need nothing else.
+- `python3 tests/accuracy/accuracy.py` runs the [accuracy test](tests/accuracy/README.md).
 - `python3 tests/count-test.py` counts invented sessions from start to end, sandbox included. It needs bubblewrap.
 - `python3 tests/compare.py`, after an Omarchy update, reads your agents' files afresh and compares the last six whole days with what Omarchy's own menu saved. A day with less here may be in a form that the copy in `omarchy/` can't read yet. This one does use your own data; it only prints totals, and leaves the saved history alone.
 - `tests/page.sh <folder>` runs the page in a hidden session with invented data and takes pictures. It needs an Omarchy desktop, a checkout of [Omarchy](https://github.com/omacom/omarchy) in `OMARCHY_REPO`, and `grim` and `wtype`. `customise.sh . <folder>`, `real-shell.sh <folder>`, `switch.sh <folder>` and `local-models.sh <folder>` work the same way; the last three run a copy of Omarchy's whole shell. None of them uses your own data or accounts.

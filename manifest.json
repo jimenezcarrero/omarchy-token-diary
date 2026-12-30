@@ -97,6 +97,7 @@
           "enabled": true
         }
       },
+      "countDaily": false,
       "refreshIntervalSec": 900,
       "syncMode": "Off",
       "syncDir": "",
@@ -104,6 +105,13 @@
       "syncDeviceId": ""
     },
     "schema": [
+      {
+        "key": "countDaily",
+        "type": "boolean",
+        "label": "Count tokens once a day",
+        "defaultValue": false,
+        "description": "Also when the usage page stays closed, so nothing is lost when an agent deletes its old sessions."
+      },
       {
         "key": "refreshIntervalSec",
         "type": "integer",
