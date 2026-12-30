@@ -103,7 +103,7 @@ Your own prices go in `~/.config/agents-usage/prices.json`. They win over the pl
 - `omarchy/` holds the parts of Omarchy 4.6.3 that read the agents' files, unchanged and with their licence. The count uses these and not the installed ones, which Omarchy is rewriting in another language.
 - `node tests/model-test.js`, `node tests/filter-test.js` and `python3 tests/scan-test.py` are quick and need nothing else.
 - `python3 tests/count-test.py` counts invented sessions from start to end, sandbox included. It needs bubblewrap.
-- `python3 tests/compare.py`, after an Omarchy update, counts again and compares each finished day of the last week with what Omarchy's own menu saved. A day with less here may be in a form that the copy in `omarchy/` can't read yet. This one does use your own data, and only prints it.
+- `python3 tests/compare.py`, after an Omarchy update, reads your agents' files afresh and compares the last six whole days with what Omarchy's own menu saved. A day with less here may be in a form that the copy in `omarchy/` can't read yet. This one does use your own data; it only prints totals, and leaves the saved history alone.
 - `tests/page.sh <folder>` runs the page in a hidden session with invented data and takes pictures. It needs an Omarchy desktop, a checkout of [Omarchy](https://github.com/omacom/omarchy) in `OMARCHY_REPO`, and `grim` and `wtype`. `customise.sh . <folder>`, `real-shell.sh <folder>`, `switch.sh <folder>` and `local-models.sh <folder>` work the same way; the last three run a copy of Omarchy's whole shell. None of them uses your own data or accounts.
 
 Not an official Omarchy plugin. [MIT licence](LICENSE).

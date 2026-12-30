@@ -195,6 +195,21 @@ def tests():
   assert [(a["id"], a["failed"]) for a in page["agents"]] == [("claude", False), ("codex", True)] and rows(page) == [(DAY, "claude", OPUS, 1000, 100, 0, 0)]
   assert (h / "state/codex.json").read_text() == '{"version":1}'
 
+  # compare.py: the menu's own totals beside what the page's reader finds now, whatever the page has saved.
+  h = home(); menu = h / "menu"; menu.mkdir(); today = datetime.datetime.now(datetime.timezone.utc).date(); ago = lambda n: (today - datetime.timedelta(n)).isoformat()
+  def compare(**totals):
+    for name, (found, back) in totals.items(): (menu / f"{name}.json").write_text(json.dumps({"recentDays": [{"date": ago(n + back), "messageCount": found if n == 1 else 0} for n in range(6, -1, -1)]}))
+    done = subprocess.run([sys.executable, root / "tests/compare.py", menu], env={"HOME": str(h), "USAGE_STATE": str(h / "state"), "PATH": "/usr/bin:/bin", "TZ": "UTC"}, capture_output=True, text=True)
+    assert not done.stderr, done.stderr
+    return done.returncode, done.stdout
+  assert compare()[0] == 1
+  claude(h, "a", [reply("a", id, (100, 1, 0, 0), ago(n) + "T10:00:00Z") for id, n in (("1", 1), ("2", 21))]); count(h, zone="UTC"); saved = {f.name: f.read_bytes() for f in (h / "state").glob("*.json")}
+  assert compare(claude=(101, 0))[0] == 0 and compare(claude=(102, 0))[0] == 1 and compare(claude=(100, 0))[0] == 0
+  assert compare(claude=(101, 0), codex=(999, 0))[0] == 1   # an agent the page finds nothing of
+  (menu / "codex.json").unlink(); assert compare(claude=(101, 20))[0] == 1   # a menu that stopped counting, right about its own days
+  (h / ".claude/projects/p/a.jsonl").unlink(); assert compare(claude=(101, 0))[0] == 1   # what is only saved isn't read
+  assert saved == {f.name: f.read_bytes() for f in (h / "state").glob("*.json")}
+
   # The sandbox: the disk can't be written, and there is no way out.
   os.environ["USAGE_STATE"] = str(h / "state"); loader = importlib.machinery.SourceFileLoader("scan", str(script))
   scan = importlib.util.module_from_spec(importlib.util.spec_from_loader("scan", loader)); loader.exec_module(scan)
