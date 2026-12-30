@@ -5,12 +5,12 @@
 set -eu
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); out=$(realpath -m "$1"); plugin=${PLUGIN:-$here}
 work=$(mktemp -d "${TMPDIR:-/tmp}/usage-switch.XXXX"); home=$work/home; mkdir -p "$out"; rm -f "$out"/{first,second}.log "$out/steps"; mkdir -p "$home/.config/omarchy/plugins"; trap 'rm -rf -- "$work"' EXIT
-python3 "$here/tests/sample.py" "$home/.local/state/agents-usage"; mkdir "$work/plugin"; cp -r "$plugin"/{bin,i18n,omarchy,*.qml,*.js,*.json} "$work/plugin/"
+python3 "$here/tests/sample.py" "$home/.local/state/token-diary"; mkdir "$work/plugin"; cp -r "$plugin"/{bin,i18n,omarchy,*.qml,*.js,*.json} "$work/plugin/"
 python3 "$here/tests/home.py" "$home"
 echo '{"version":1,"bar":{"layout":{"left":[],"center":[{"id":"omarchy.clock"}],"right":[{"id":"omarchy.agents"}]}},"plugins":[]}' >"$home/.config/omarchy/shell.json"
 cat >"$work/inner.sh" <<'I'
 #!/bin/bash
-cfg=/usr/share/omarchy/shell; id=jimenezcarrero.agents-usage
+cfg=/usr/share/omarchy/shell; id=jimenezcarrero.token-diary
 start() { quickshell -p $cfg --no-color >"$OUT/$1.log" 2>&1 & shell=$!; for _ in {1..60}; do qs ipc -n -p $cfg show 2>/dev/null | grep -q "omarchy.agents\|$id" && break; sleep 0.25; done; sleep 1; }
 look() { sleep 1.5; echo "$1: $(qs ipc -n -p $cfg show 2>/dev/null | grep -oE "target (omarchy.agents|$id)$" | sort -u | tr '\n' ' ') $(jq -c '[.bar.layout.right[].id]' ~/.config/omarchy/shell.json)"; }
 page() { timeout 5 qs ipc -n -p $cfg call -- $id open >/dev/null 2>&1 || { echo "the page did not open: $1"; exit 1; }; sleep 1.5; grim "$OUT/$1.png"; wtype -k Escape; sleep 0.3; wtype -k Escape; sleep 0.5; }
@@ -29,7 +29,7 @@ cat "$out/steps" | grep -E "^(original|turned|on again|after)" || true
 bad=0
 want() { grep -qE "^$1: target .*$2.* \\[\"$2\"\\]$" "$out/steps" || { echo "FAIL: $1"; bad=1; }; }
 for step in "original" "turned off" "turned off again"; do want "$step" omarchy.agents; done
-for step in "turned on while running" "on again" "after a restart" "after a plugin reload"; do want "$step" jimenezcarrero.agents-usage; done
+for step in "turned on while running" "on again" "after a restart" "after a plugin reload"; do want "$step" jimenezcarrero.token-diary; done
 if [[ ! -s $out/first.log || ! -s $out/second.log ]]; then echo "FAIL: no log"; bad=1; fi
 if grep -hE "not a type|unavailable|TypeError|ReferenceError|widget .* failed" "$out"/{first,second}.log; then bad=1; fi
 (( bad )) && exit 1

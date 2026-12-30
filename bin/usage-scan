@@ -15,11 +15,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 # Omarchy's collectors, as they were in 4.6.3: see the README there.
 ROOT = str(HERE / "omarchy")
-STATE = Path(os.environ.get("USAGE_STATE") or Path.home() / ".local/state/agents-usage")
+STATE = Path(os.environ.get("USAGE_STATE") or Path.home() / ".local/state/token-diary")
 AGENTS = {"claude": "Claude", "codex": "Codex", "agy": "Gemini", "opencode": "OpenCode", "local": "Local"}
 PRICES = json.loads((HERE / "prices.json").read_text())
 # Prices of one's own, in the same form. They win over the list above, which an update of the plugin replaces.
-OWN = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "agents-usage/prices.json"
+OWN = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "token-diary/prices.json"
 
 
 def is_day(text):

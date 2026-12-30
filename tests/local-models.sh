@@ -7,7 +7,7 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); out=$(realpath -m "
 one() {
   local id=$1 work home; work=$all/$id; home=$work/home; rm -f "$out/$id".*
   mkdir -p "$home/.config/omarchy/plugins" "$work/bin"
-  p="$home/.config/omarchy/plugins/jimenezcarrero.agents-usage"; mkdir -p "$p"; cp -r "$here"/{bin,i18n,omarchy,*.qml,*.js,*.json} "$p/"; python3 "$here/tests/sample.py" "$home/.local/state/agents-usage"
+  p="$home/.config/omarchy/plugins/jimenezcarrero.token-diary"; mkdir -p "$p"; cp -r "$here"/{bin,i18n,omarchy,*.qml,*.js,*.json} "$p/"; python3 "$here/tests/sample.py" "$home/.local/state/token-diary"
   python3 "$here/tests/home.py" "$home"
   for name in omarchy-models omarchy-models-launchers omarchy-notification-send; do printf '#!/bin/bash\necho "%s $*" >>"$OUT/$ID.calls"\n' $name >"$work/bin/$name"; done; chmod +x "$work"/bin/*
   echo '{"version":1,"bar":{"layout":{"left":[],"center":[{"id":"omarchy.clock"}],"right":[{"id":"'$id'"}]}},"plugins":[]}' >"$home/.config/omarchy/shell.json"
@@ -31,22 +31,22 @@ I
     timeout 60 ./test/headless timeout 50 bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp --bind "$work" "$work" --bind "$out" "$out" --ro-bind "$home/.local/state/omarchy/agents/usage" "$home/.local/state/omarchy/agents/usage" --tmpfs /run/dbus --unshare-net --unshare-pid --die-with-parent \
     dbus-run-session -- "$work/inner.sh" >"$out/$id.steps" 2>&1) || touch "$out/$id.failed"
 }
-one omarchy.agents & one jimenezcarrero.agents-usage & wait
+one omarchy.agents & one jimenezcarrero.token-diary & wait
 count() { grep -c "^$1" "$out/$2.calls" || true; }
 fail() { echo "FAIL: $*"; bad=1; }
-for id in omarchy.agents jimenezcarrero.agents-usage; do
+for id in omarchy.agents jimenezcarrero.token-diary; do
   [[ ! -e $out/$id.failed ]] || fail "$id ended early: $(tail -n 1 "$out/$id.steps")"
   echo "$id: notices $(count omarchy-notification-send $id), launcher runs $(count omarchy-models-launchers $id), refreshes $(count 'omarchy-models refresh' $id), screens $(paste -sd, "$out/$id.screens")"
   if grep -hE "not a type|unavailable|TypeError|ReferenceError|Cannot assign|overrid|[Bb]inding loop|widget .* failed|null for" "$out/$id.log"; then bad=1; fi
   [[ $(count omarchy-notification-send $id) == 1 ]] || fail "$id: notices"
   [[ $(paste -sd, "$out/$id.screens") == 2,1 ]] || fail "$id: the second screen did not come and go"
 done
-[[ $(count omarchy-models-launchers omarchy.agents) == $(count omarchy-models-launchers jimenezcarrero.agents-usage) ]] || fail "launcher runs"
-(( $(count 'omarchy-models refresh' jimenezcarrero.agents-usage) == $(count 'omarchy-models refresh' omarchy.agents) + 1 )) || fail "more than one service"
-cmp "$out"/{omarchy.agents,jimenezcarrero.agents-usage}.added || fail "the saved list"
+[[ $(count omarchy-models-launchers omarchy.agents) == $(count omarchy-models-launchers jimenezcarrero.token-diary) ]] || fail "launcher runs"
+(( $(count 'omarchy-models refresh' jimenezcarrero.token-diary) == $(count 'omarchy-models refresh' omarchy.agents) + 1 )) || fail "more than one service"
+cmp "$out"/{omarchy.agents,jimenezcarrero.token-diary}.added || fail "the saved list"
 # Below the title, where only this menu has one more button, both must look the same.
 for shot in png active.png after.png; do
-  a=$out/omarchy.agents.$shot b=$out/jimenezcarrero.agents-usage.$shot
+  a=$out/omarchy.agents.$shot b=$out/jimenezcarrero.token-diary.$shot
   if [[ ! -s $a || ! -s $b ]]; then fail "no picture $shot"; continue; fi
   code=0; off=$(magick compare -metric AE "$a[760x850+1140+200]" "$b[760x850+1140+200]" null: 2>&1) || code=$?
   [[ $code -le 1 && $off =~ ^[0-9]+ ]] || { fail "compare: $off"; continue; }

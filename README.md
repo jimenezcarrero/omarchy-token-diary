@@ -42,18 +42,18 @@ It uses two programs besides Omarchy's own shell, and installs nothing itself:
 It takes the place of Omarchy's agents menu on the bar. Plugins run as normal programs with your rights, so look at the code first.
 
 ```bash
-omarchy plugin update jimenezcarrero.agents-usage
-omarchy plugin remove jimenezcarrero.agents-usage
+omarchy plugin update jimenezcarrero.token-diary
+omarchy plugin remove jimenezcarrero.token-diary
 ```
 
-Removing it puts Omarchy's own menu back in the same place. Your saved history stays in `~/.local/state/agents-usage/`, and any prices of your own in `~/.config/agents-usage/`; delete those folders if you don't want them.
+Removing it puts Omarchy's own menu back in the same place. Your saved history stays in `~/.local/state/token-diary/`, and any prices of your own in `~/.config/token-diary/`; delete those folders if you don't want them.
 
 ## Use
 
 Click the agents icon, then the chart button beside the title. Or bind a key to:
 
 ```bash
-omarchy-shell jimenezcarrero.agents-usage toggle
+omarchy-shell jimenezcarrero.token-diary toggle
 ```
 
 | Key | |
@@ -80,7 +80,7 @@ omarchy-shell jimenezcarrero.agents-usage toggle
 
 `prices.json` holds the makers' prices and the day they were read. A change a maker has announced is in it with the day it starts. Nothing else updates by itself, and a model without a price is named on the page instead of being guessed.
 
-Your own prices go in `~/.config/agents-usage/prices.json`. They win over the plugin's, and updates leave them alone. All are US dollars for a million tokens:
+Your own prices go in `~/.config/token-diary/prices.json`. They win over the plugin's, and updates leave them alone. All are US dollars for a million tokens:
 
 ```json
 {
@@ -102,7 +102,7 @@ Your own prices go in `~/.config/agents-usage/prices.json`. They win over the pl
 
 - **The count reads** what the agents keep on your computer, with a copy of Omarchy's own collectors: their session files, prompt history and settings. Those of other programs that use the same models, such as OpenCode and pi, count too. That happens in a sandbox: the disk is read-only and there is no internet connection. It counts when the page is opened, when you press R, and once a day if you turn that on.
 - **How sure the figures are:** they are as good as what the agents write down. Where a record doesn't say how long Claude keeps a cache write, the dearer hour is assumed.
-- **It saves** days, model names, counts, your time zones, and short hashes of session ids in `~/.local/state/agents-usage/`. For Claude Code also one short line for each reply and prompt: its time, model, token counts, and hashes of its ids. Claude Code copies replies into a branched session and deletes old sessions, and with those lines each reply counts once and stays. They take about 1 MB for every 8,000 replies. For pi and Codex, whose branches can hold copies too, a one-way hash of each reply, made from its ids or from its counts and the texts around it, and of its session. Never prompts, answers, file names or project names. The history has no end date: it stays when an agent deletes its old sessions, until you delete it. The page shows the last 12 months.
+- **It saves** days, model names, counts, your time zones, and short hashes of session ids in `~/.local/state/token-diary/`. For Claude Code also one short line for each reply and prompt: its time, model, token counts, and hashes of its ids. Claude Code copies replies into a branched session and deletes old sessions, and with those lines each reply counts once and stays. They take about 1 MB for every 8,000 replies. For pi and Codex, whose branches can hold copies too, a one-way hash of each reply, made from its ids or from its counts and the texts around it, and of its session. Never prompts, answers, file names or project names. The history has no end date: it stays when an agent deletes its old sessions, until you delete it. The page shows the last 12 months.
 - **The count and the page send nothing** anywhere. The menu around them is Omarchy's own and does what it always does, such as asking the providers for your limits.
 
 ## For developers

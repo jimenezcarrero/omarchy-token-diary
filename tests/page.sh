@@ -8,7 +8,7 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); out=$(realpath -m "
 work=$(mktemp -d "${TMPDIR:-/tmp}/usage-page.XXXX"); home=$work/home; mkdir -p "$out" "$work/config"; trap 'rm -rf -- "$work"' EXIT
 for i in /usr/share/omarchy/shell/*; do [[ ${i##*/} == shell.qml ]] || ln -s "$i" "$work/config/"; done
 cp "$steps" "$work/config/shell.qml"; cp "${PLUGIN:-$here}"/*.js "$work/config/"; state=${STATE:-$work/state}; [[ -e $state/claude.json ]] || python3 "$here/tests/sample.py" "$state"
-mkdir -p "$home/.config/agents-usage"; cp "$here/tests/prices.json" "$home/.config/agents-usage/"
+mkdir -p "$home/.config/token-diary"; cp "$here/tests/prices.json" "$home/.config/token-diary/"
 python3 "$here/tests/home.py" "$home" "${THEME:-}"
 cd "${OMARCHY_REPO:?a checkout of omacom/omarchy, for its hidden session}"
 env HOME="$home" XDG_STATE_HOME= XDG_CONFIG_HOME= XDG_CACHE_HOME= XDG_DATA_HOME= OUT="$out" PLUGIN="${PLUGIN:-$here}" USAGE_STATE="$state" OMARCHY_PATH=/usr/share/omarchy PATH="/usr/share/omarchy/bin:$PATH" \

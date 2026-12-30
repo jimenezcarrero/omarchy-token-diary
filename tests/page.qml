@@ -16,7 +16,7 @@ ShellRoot {
   property int waits: 10
   PluginBarApi {
     id: api
-    pluginId: "jimenezcarrero.agents-usage"; moduleName: "jimenezcarrero.agents-usage"
+    pluginId: "jimenezcarrero.token-diary"; moduleName: "jimenezcarrero.token-diary"
     foreground: Color.foreground; barForeground: Color.foreground; background: Color.background; urgent: Color.urgent
     fontFamily: Style.font.family; barSize: 30
     _requestPopout: function(owner) { if (api.activePopout && api.activePopout !== owner) api.activePopout.closeForPopoutSwitch(); api.activePopout = owner }

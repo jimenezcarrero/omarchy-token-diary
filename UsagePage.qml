@@ -11,8 +11,8 @@ import "Model.js" as Model
 // (bin/usage-scan) while you look.
 Panel {
   id: root
-  // `omarchy-shell jimenezcarrero.agents-usage toggle` opens it from a hotkey.
-  ipcTarget: "jimenezcarrero.agents-usage"
+  // `omarchy-shell jimenezcarrero.token-diary toggle` opens it from a hotkey.
+  ipcTarget: "jimenezcarrero.token-diary"
 
   property Item anchorItem: null
   // The agents menu, which Esc goes back to.
@@ -308,7 +308,7 @@ Panel {
   // What Customise saves. Read and written at once, so nothing is shown first in another order, or lost.
   FileView {
     id: choice
-    path: (Quickshell.env("USAGE_STATE") || Quickshell.env("HOME") + "/.local/state/agents-usage") + "/view.json"
+    path: (Quickshell.env("USAGE_STATE") || Quickshell.env("HOME") + "/.local/state/token-diary") + "/view.json"
     preload: false
     blockAllReads: true
     blockWrites: true

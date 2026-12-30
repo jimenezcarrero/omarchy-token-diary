@@ -23,7 +23,7 @@ Stock.Panel {
 
   // Local models, from this plugin's service (LocalModels.qml). If a later Omarchy moves what that builds on, only
   // their lines go missing. The bar sets its own shell object again now and then, hence the signals.
-  readonly property var ownModels: bar && bar.shell ? bar.shell.serviceFor("jimenezcarrero.agents-usage") : null
+  readonly property var ownModels: bar && bar.shell ? bar.shell.serviceFor("jimenezcarrero.token-diary") : null
   onOwnModelsChanged: Qt.callLater(lendModels)
   Connections { target: root.bar; ignoreUnknownSignals: true; function onShellChanged() { Qt.callLater(root.lendModels) } }
   function lendModels() {
