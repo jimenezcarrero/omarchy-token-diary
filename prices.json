@@ -1,6 +1,6 @@
 {
  "read_on": "2026-12-30",
- "_": "US dollars per million tokens, standard price, read from the makers' own pages. Edit by hand. 'long' prices apply to a whole request above long_over prompt tokens. For Claude, 'write' is the 1-hour price and 'write5' the 5-minute one, used where the record says a write is kept 5 minutes. OpenAI cache writes use the 30-minute price, where recorded.",
+ "_": "US dollars per million tokens, standard price, read from the makers' own pages. Edit by hand. 'from' holds announced changes by the day they start. 'long' prices apply to a whole request above long_over prompt tokens. For Claude, 'write' is the 1-hour price and 'write5' the 5-minute one, used where the record says a write is kept 5 minutes. OpenAI cache writes use the 30-minute price, where recorded.",
  "sources": {
   "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing",
   "openai": "https://developers.openai.com/api/docs/pricing.md",
@@ -386,32 +386,78 @@
   "gemini-4-hydrogen": {
    "input": 1.5,
    "read": 0.075,
-   "output": 7.5
+   "output": 7.5,
+   "from": {
+    "2027-01-12": {
+     "input": 1.5,
+     "read": 0.075,
+     "output": 7.5,
+     "write": 1.875
+    }
+   }
   },
   "gemini-helium": {
    "input": 1.5,
    "read": 0.075,
-   "output": 7.5
+   "output": 7.5,
+   "from": {
+    "2027-01-12": {
+     "input": 1.5,
+     "read": 0.075,
+     "output": 7.5,
+     "write": 1.875
+    }
+   }
   },
   "gemini-4-carbon": {
    "input": 4,
    "read": 0.2,
-   "output": 20
+   "output": 20,
+   "from": {
+    "2027-01-12": {
+     "input": 4,
+     "read": 0.2,
+     "output": 20,
+     "write": 5.0
+    }
+   }
   },
   "gemini-4-neon": {
    "input": 3,
    "read": 0.15,
-   "output": 15
+   "output": 15,
+   "from": {
+    "2027-01-12": {
+     "input": 3,
+     "read": 0.15,
+     "output": 15,
+     "write": 3.75
+    }
+   }
   },
   "gemini-3.8-flash": {
    "input": 0.75,
    "read": 0.075,
-   "output": 3.75
+   "output": 3.75,
+   "from": {
+    "2027-01-01": {
+     "input": 1.5,
+     "read": 0.15,
+     "output": 7.5
+    }
+   }
   },
   "gemini-3.6-flash": {
    "input": 0.75,
    "read": 0.075,
-   "output": 3.75
+   "output": 3.75,
+   "from": {
+    "2027-01-01": {
+     "input": 1.5,
+     "read": 0.15,
+     "output": 7.5
+    }
+   }
   },
   "gemini-3.5-flash-lite": {
    "input": 0.3,

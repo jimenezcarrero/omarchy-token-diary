@@ -5,10 +5,10 @@
   usage-scan --saved      print the page's data from the saved history, without scanning
   usage-scan --agent ID   one agent's scan (what the first form runs, read-only and offline)
 
-Only the state folder is written, and only with days, model names, counts, the time zone, and short hashes of the
-ids of sessions and of their first replies, so a session used on two days counts once. The collectors' own cache is thrown away with the sandbox.
+Only the state folder is written, and only with days, model names, counts, time zones, and short hashes of the ids of
+sessions, replies and prompts, so each counts once. The collectors' own cache is thrown away with the sandbox.
 """
-import datetime, fcntl, hashlib, importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, time
+import datetime, fcntl, hashlib, importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy"
@@ -26,7 +26,7 @@ def with_own(prices, own):
   def number(n): return type(n) in (int, float) and 0 <= n < float("inf")
   def whole(p): return isinstance(p, dict) and all(number(p.get(k)) for k in ("input", "output", "read")) and number(p.get("write", 0)) and number(p.get("write5", 0))
   def good(p): return whole(p) and ("long_over" not in p and "long" not in p or number(p.get("long_over")) and whole(p.get("long"))
-    and ("write" in p) == ("write" in p["long"]))
+    and ("write" in p) == ("write" in p["long"])) and isinstance(p.get("from", {}), dict) and all(map(whole, p.get("from", {}).values()))
   out, rate = dict(prices), own.get("eur_per_usd")
   if number(rate) and rate: out["eur_per_usd"] = rate
   elif rate is not None: print("Left out of your prices: eur_per_usd", file=sys.stderr)
@@ -53,8 +53,12 @@ def base_name(model):
   return next((name for name in (model, level(model), undated, level(undated)) if name in PRICES["models"]), undated)
 
 
-def price_of(agent, model):
-  return PRICES["local"].get(model) if agent == "local" else PRICES["models"].get(base_name(model))
+def price_of(agent, model, day=""):
+  """A model's price on that day: a maker's announced change is in the list before it starts."""
+  price = PRICES["local"].get(model) if agent == "local" else PRICES["models"].get(base_name(model))
+  for start, change in sorted((price or {}).get("from", {}).items()):
+    if start <= day: price = {**price, **change}
+  return price
 
 
 def dollars(price, tokens):
@@ -81,24 +85,26 @@ def long_extra(price, tokens):
 
 # ---------------------------------------------------------------- one agent
 
-def scan_agent(agent):
+def scan_agent(agent, saved):
+  """Prints one agent's days. `saved` is its history so far: what was counted before keeps its day and session."""
   import socket
   def closed(*a, **k): raise OSError("no network here")
   socket.socket.connect = closed
   sys.dont_write_bytecode = True
   sys.path.insert(0, ROOT + "/shell/plugins/agents")
   import collectors
-  days, firsts = {}, {}
+  collectors.local_day = in_zones(collectors.local_day, saved["zones"], collectors._claude_code_moment)
+  days = {}
 
   def short(text): return hashlib.sha256(str(text).encode("utf-8", "surrogatepass")).hexdigest()[:10]
 
-  def seen(day, session, prompts, quiet=False):
-    """The models of a session on a day. A quiet one only holds tokens whose own session isn't known to have been in
-    use that day, and doesn't count as a session."""
-    entry = days.setdefault(day, {}).setdefault(short(session), {"models": {}, "prompts": 0, "quiet": True})
+  def seen(day, key, prompts, quiet=False):
+    """What a session did on a day. A quiet one only holds tokens whose own session isn't known to have been in use
+    that day, and doesn't count as a session."""
+    entry = days.setdefault(day, {}).setdefault(key, {"models": {}, "prompts": 0, "quiet": True})
     entry["prompts"] += prompts
     if not quiet: entry.pop("quiet", None)
-    return entry["models"]
+    return entry
 
   # Claude Code writes how long each cache write is kept, which the collector doesn't pass on: a write takes it along.
   class Write(int): brief = 0
@@ -111,17 +117,38 @@ def scan_agent(agent):
     return n
   collectors.usage_tokens = on_tokens
 
-  # A session's first reply. One that was branched off carries its parent's, which is how families() knows it.
-  read_transcript, moments = collectors.read_claude_code_transcript, {}
+  # Nor does it pass on which reply or prompt a row is, or which running total: the session's id takes that along.
+  # A branched session holds copies of its parent's, and the collector's choice between them changes as files come and
+  # go. So each stays in the day and the session it was first counted in.
+  class Session(str): item = total = None
+  def marked(session, **what):
+    session = Session(session)
+    session.__dict__.update(what)
+    return session
+  place = {item: (day, key) for day, entry in saved["days"].items() for key, one in entry["sessions"].items() for item in one.get("items", [])}
+  there, totals = set(), {}
+  read_transcript = collectors.read_claude_code_transcript
   def on_transcript(path, entry):
     read = read_transcript(path, entry)
     for record in read["records"]:
-      moment = (float("inf") if record[10] is None else record[10], record[0])
-      if moment < moments.get(record[7], (float("inf"), "~")):
-        moments[record[7]] = moment
-        firsts[short(record[7])] = short(record[0])
+      there.add(short(record[0]))
+      record[7] = marked(record[7], item=short(record[0]))
+    for prompt in read["prompts"]: prompt[2] = marked(prompt[2], item="p" + short(prompt[0]))
+    for cost in read["costs"]:
+      totals.setdefault(short(cost[0]), set()).add(short(cost[1]))
+      cost[1] = marked(cost[1], total=short(cost[0]))
     return read
   collectors.read_claude_code_transcript = on_transcript
+
+  def entry_of(day, session, prompts):
+    """The entry a row belongs in, which is not always the day and session the collector gives."""
+    item, total = getattr(session, "item", None), getattr(session, "total", None)
+    if total: return seen(day, total, prompts, True)
+    if not item: return seen(day, short(session or conversation[0]), prompts, session is None)
+    day, key = place.setdefault(item, (day, short(session)))
+    entry = seen(day, key, prompts, True)
+    entry.setdefault("items", []).append(item)
+    return entry
 
   stats = collectors.Stats
   add, add_prompts, add_row = stats.add, stats.add_prompts, stats.add_row
@@ -131,13 +158,16 @@ def scan_agent(agent):
   # The conversation Gemini's collector is reading, whose tokens it adds without a session.
   conversation = [None]
 
+  def is_long(model, sent): return sent > (price_of(agent, model) or {}).get("long_over", float("inf"))
+
   def on_add(self, day, session, model, input_tokens, output_tokens, cache_read, cache_write, prompts=1, cost=0.0):
-    four = (input_tokens, output_tokens, cache_read, cache_write)
+    four = [int(n) for n in (input_tokens, output_tokens, cache_read, cache_write)]
     if day and (any(four) or prompts > 0):
-      models = seen(day, session or conversation[0], prompts, session is None)
+      models = entry_of(day, session, prompts)["models"]
       if any(four):
         queue = long_codex.get((session, day, model)) if row_long[0] is None else None
-        long = four if row_long[0] else queue.pop(0) if queue else [0] * 4
+        alone = agent == "agy" and session is None and is_long(model, four[0] + four[2] + four[3])
+        long = four if row_long[0] or alone else queue.pop(0) if queue else [0] * 4
         kept = models.setdefault(model, [0] * 10)
         kept[9 if any(long) else 8] += getattr(cache_write, "brief", 0)
         for i, n in enumerate(four):
@@ -146,13 +176,14 @@ def scan_agent(agent):
     return add(self, day, session, model, input_tokens, output_tokens, cache_read, cache_write, prompts, cost)
 
   def on_prompts(self, day, session, count=1):
-    if day: seen(day, session, count, session is None)
+    if day and count: entry_of(day, session, count)
+    # With no prompts it only says that the session was in use.
+    elif day: seen(day, short(session), 0, session is None)
     return add_prompts(self, day, session, count)
 
-  # A row is one request, so its prompt length says which price applies.
+  # A row is one request, so its prompt length says which price applies. Part of a running total is many.
   def on_row(self, row, model):
-    price = price_of(agent, model) or {}
-    row_long[0] = row.input_tokens + row.cache_read + row.cache_write > price.get("long_over", float("inf"))
+    row_long[0] = not getattr(row.session, "total", None) and is_long(model, row.input_tokens + row.cache_read + row.cache_write)
     try: return add_row(self, row, model)
     finally: row_long[0] = None
 
@@ -172,25 +203,29 @@ def scan_agent(agent):
   module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
   loader.exec_module(module)
   if agent == "agy":
+    module.local_day = in_zones(module.local_day, saved["zones"], collectors._claude_code_moment)
     read_text, selected = Path.read_text, module.selected_model
     def on_read(self, *args, **kwargs):
       if self.name == "transcript.jsonl": conversation[0] = self.parts[-4]
       return read_text(self, *args, **kwargs)
     Path.read_text = on_read
-    # Only what Antigravity itself notes about the model: the collector would also take a name from what someone typed.
+    # Only the note Antigravity itself puts after what someone typed: the collector would also take a name from the text.
+    note = re.compile(r".*(<USER_SETTINGS_CHANGE>\s*The user changed setting `Model Selection` from [^`<]+? to [^`<]+?\. [^`<]*</USER_SETTINGS_CHANGE>)\s*", re.S)
     def on_selected(step):
-      name = selected(dict(step, content=str(step.get("content")).rpartition("<USER_SETTINGS_CHANGE>")[2])) if "<USER_SETTINGS_CHANGE>" in str(step.get("content")) else ""
+      found = note.fullmatch(str(step.get("content"))) if step.get("type") == "USER_INPUT" else None
+      name = selected(dict(step, content=found[1])) if found else ""
       return name if re.fullmatch(r"(gemini|claude|gpt)-[a-z0-9.-]{1,40}", name) else ""
     module.selected_model = on_selected
   if agent in ("codex", "local"):
     rollouts = module.codex_rollouts
     def all_rollouts(*args, **kwargs):
       records, complete = rollouts(*args, **kwargs)
-      # A session that is both in use and archived is one session: its longer file counts.
+      # A session that is both in use and archived is one session: the file with more in it counts.
+      def size(record): return sum(sum(totals[:4]) for models in record["days"].values() for totals in models.values())
       best = {}
       for path in records:
         name = Path(path).name.removesuffix(".zst")
-        if name not in best or (records[path]["size"] or 0) > (records[best[name]]["size"] or 0): best[name] = path
+        if name not in best or size(records[path]) > size(records[best[name]]): best[name] = path
       records = {path: record for path, record in records.items() if path in best.values()}
       if agent == "local": return records, complete
       # One entry for each total the collector is about to add, in its order.
@@ -210,10 +245,25 @@ def scan_agent(agent):
   if "stats" not in found:
     raise SystemExit(f"{agent}: the collector no longer scans the way this expects")
 
-  if agent == "claude": prompt_only_days(collectors, module, days, seen)
+  if agent == "claude": prompt_only_days(collectors, module, days, lambda day, session: seen(day, short(session), 1))
+  # A running total also holds what its sessions' replies spent, so it says nothing once one of those has gone.
+  for key in list(totals):
+    entries = [entry["sessions"] for entry in saved["days"].values()]
+    totals[key].update(one for sessions in entries if key in sessions for one in sessions[key].get("of", []))
+    if any(item[0] != "p" and item not in there for sessions in entries for one in totals[key] for item in sessions.get(one, {}).get("items", [])):
+      del totals[key]
+      for sessions in days.values(): sessions.pop(key, None)
+    for sessions in days.values():
+      if key in sessions: sessions[key]["of"] = sorted(totals[key])
   lifetime = found["stats"].get("modelUsage") or {}
-  print(json.dumps({"agent": agent, "complete": bool(found["complete"]), "lifetime": lifetime, "zone": zone(), "firsts": firsts,
-    "days": dict(sorted(days.items()))}))
+  print(json.dumps({"agent": agent, "complete": bool(found["complete"]), "lifetime": lifetime, "totals": sorted(totals), "days": dict(sorted(days.items()))}))
+
+
+def codex_lines(collectors, path):
+  """A Codex session's lines, as far as they can be read: a damaged file costs only its own rest."""
+  try:
+    with collectors._codex_open(path) as handle: yield from handle
+  except collectors._CODEX_READ_ERRORS: return
 
 
 def long_requests(collectors, path):
@@ -222,37 +272,36 @@ def long_requests(collectors, path):
   obj, count = collectors.obj, collectors.token_count
   found, model, before, records, seen = {}, "codex", None, False, set()
   fields = ("input_tokens", "output_tokens", "cached_input_tokens", "cache_write_input_tokens")
-  with collectors._codex_open(path) as handle:
-    for raw in handle:
-      if not any(mark in raw for mark in (b'"token_count"', b'"token_usage_record"', b'"turn_context"', b'"thread_settings_applied"')): continue
-      try: entry = obj(json.loads(raw))
-      except (ValueError, RecursionError): continue
-      payload = obj(entry.get("payload"))
-      if entry.get("type") == "turn_context": model = str(payload.get("model") or payload.get("model_slug") or model)
-      model = collectors._codex_settings_model(entry) or model
-      if entry.get("type") == "token_usage_record":
-        records = True
-        usage, key = obj(payload.get("usage")), json.dumps([payload.get("response_id"), payload.get("thread_token_usage")], sort_keys=True)
-        if key in seen: continue
-        seen.add(key)
-      elif not records:
-        payload = payload or entry
-        if entry.get("type") == "response_item": payload = obj(payload.get("payload")) or payload
-        if payload.get("type") != "token_count": continue
-        info = obj(payload.get("info"))
-        usage, total = obj(info.get("last_token_usage")), info.get("total_token_usage")
-        if not any(count(usage.get(k)) for k in fields) or total and total == before: continue
-        before = total or before
-      else: continue
-      whole, output, read, write = (count(usage.get(k)) for k in fields)
-      if whole <= (price_of("codex", model) or {}).get("long_over", float("inf")): continue
-      day = collectors.local_day(entry.get("timestamp") or path.stat().st_mtime)
-      sums = found.setdefault((day, model), [0] * 4)
-      for i, n in enumerate((max(0, whole - read - write), output, read, write)): sums[i] += n
+  for raw in codex_lines(collectors, path):
+    if not any(mark in raw for mark in (b'"token_count"', b'"token_usage_record"', b'"turn_context"', b'"thread_settings_applied"')): continue
+    try: entry = obj(json.loads(raw))
+    except (ValueError, RecursionError): continue
+    payload = obj(entry.get("payload"))
+    if entry.get("type") == "turn_context": model = str(payload.get("model") or payload.get("model_slug") or model)
+    model = collectors._codex_settings_model(entry) or model
+    if entry.get("type") == "token_usage_record":
+      records = True
+      usage, key = obj(payload.get("usage")), (str(payload.get("response_id") or ""), *(count(obj(payload.get("thread_token_usage")).get(k)) for k in collectors._CODEX_USAGE_FIELDS))
+      if key in seen: continue
+      seen.add(key)
+    elif not records:
+      payload = payload or entry
+      if entry.get("type") == "response_item": payload = obj(payload.get("payload")) or payload
+      if payload.get("type") != "token_count": continue
+      info = obj(payload.get("info"))
+      usage, total = obj(info.get("last_token_usage")), info.get("total_token_usage")
+      if not any(count(usage.get(k)) for k in fields) or total and total == before: continue
+      before = total or before
+    else: continue
+    whole, output, read, write = (count(usage.get(k)) for k in fields)
+    if whole <= (price_of("codex", model) or {}).get("long_over", float("inf")): continue
+    day = collectors.local_day(entry.get("timestamp") or path.stat().st_mtime)
+    sums = found.setdefault((day, model), [0] * 4)
+    for i, n in enumerate((max(0, whole - read - write), output, read, write)): sums[i] += n
   return found
 
 
-def prompt_only_days(collectors, module, days, seen):
+def prompt_only_days(collectors, module, days, add):
   """Days whose sessions Claude Code has deleted still have their prompts in its history: counted with no tokens."""
   known = set(days)
   try: lines = (collectors.claude_code_dir() / "history.jsonl").read_text(errors="replace").splitlines()
@@ -260,58 +309,66 @@ def prompt_only_days(collectors, module, days, seen):
   for line in lines:
     try:
       entry = json.loads(line)
-      day = time.strftime("%Y-%m-%d", time.localtime(entry["timestamp"] / 1000))
-    except (ValueError, KeyError, TypeError, OverflowError, OSError): continue
-    if day not in known and module.history_prompt(entry.get("display")): seen(day, entry.get("sessionId"), 1)
+      day = collectors.local_day(entry["timestamp"])
+    except (ValueError, KeyError, TypeError): continue
+    if day and day not in known and module.history_prompt(entry.get("display")): add(day, entry.get("sessionId"))
 
 
 # ---------------------------------------------------------------- history
 
-def zone(): return "/".join(map(str, (*time.tzname, time.timezone, time.altzone)))
+def zone():
+  """The name of the time zone in use, or "" where the system doesn't say."""
+  return os.environ.get("TZ") or os.path.realpath("/etc/localtime").partition("/zoneinfo/")[2]
+
+
+def in_zones(local_day, zones, moment):
+  """That function, giving each moment the day it was where the computer was then: `zones` are [since, name], the
+  newest last. So a journey moves nothing that was counted before it."""
+  def use(name):
+    if name: os.environ["TZ"] = name
+    else: os.environ.pop("TZ", None)
+    time.tzset()
+  use(zones[-1][1])
+  def day(value):
+    at = moment(value) if len(zones) > 1 else None
+    name = next((name for since, name in reversed(zones) if at is None or since <= at), zones[0][1])
+    if name == zones[-1][1]: return local_day(value)
+    use(name)
+    try: return local_day(value)
+    finally: use(zones[-1][1])
+  return day
 
 
 def tokens_in(session): return sum(sum(ten[:8]) for ten in session["models"].values())
 
 
-def families(scan, known, saved):
-  """A branched session carries its parent's replies, which the collector counts once but maybe for the other one than
-  before. So the whole family's tokens go to one of them, always the same: `known` keeps which, by its first reply."""
-  before = {key for day in saved.values() for key in day["sessions"]}
-  home = {}
-  for key in sorted(scan["firsts"], key=lambda key: (key not in before, key)): home[key] = known.setdefault(scan["firsts"][key], key)
-  for sessions in scan["days"].values():
-    for key in [key for key in sessions if home.get(key, key) != key]:
-      into = sessions.setdefault(home[key], {"models": {}, "prompts": 0, "quiet": True})["models"]
-      for model, ten in sessions[key]["models"].items(): into[model] = [a + b for a, b in zip(into.get(model, [0] * 10), ten)]
-      sessions[key]["models"] = {}
+def added(ten, more): return [a + b for a, b in zip(ten, more)]
 
 
-def rezoned(saved, scan):
-  """In another time zone the same requests fall on other days. A session that is all still there is taken from the new
-  scan alone, and one that isn't stays as it was saved."""
-  def whole(days):
-    out = {}
-    for sessions in days:
-      for key, one in sessions.items():
-        had = out.get(key, (0, 0))
-        out[key] = (had[0] + tokens_in(one), had[1] + one["prompts"])
-    return out
-  old, new = whole(day["sessions"] for day in saved.values()), whole(scan["days"].values())
-  there = {key for key in new if key in old and new[key][0] >= old[key][0] and new[key][1] >= old[key][1]}
-  gone = {key for key in new if key in old} - there
-  def without(sessions, keys): return {key: one for key, one in sessions.items() if key not in keys}
-  scan["days"] = {day: without(sessions, gone) for day, sessions in scan["days"].items()}
-  kept = {day: dict(entry, sessions=without(entry["sessions"], there)) for day, entry in saved.items()}
-  return {day: entry for day, entry in kept.items() if entry["sessions"]}
+def only_growth(key, days, new_days):
+  """A running total passes to other days as its sessions come and go. So its saved days stay, and what it has grown by
+  since goes to its newest ones."""
+  growth = {}
+  for side, sign in ((new_days, 1), (days, -1)):
+    for sessions in side.values():
+      for model, ten in sessions.get(key, {"models": {}})["models"].items(): growth[model] = added(growth.get(model, [0] * 10), [sign * n for n in ten])
+  for day in sorted((day for day in new_days if key in new_days[day]), reverse=True):
+    models = dict(days.get(day, {}).get(key, {"models": {}})["models"])
+    for model, ten in new_days[day][key]["models"].items():
+      more = [max(0, min(a, b)) for a, b in zip(ten, growth[model])]
+      growth[model] = added(growth[model], [-n for n in more])
+      if any(more): models[model] = added(models.get(model, [0] * 10), more)
+    new_days[day][key]["models"] = models
 
 
 def merge(saved, scan):
   """What a scan adds to the saved history. Agents delete whole sessions, so each session's day keeps its
   larger count, whole: a deleted session stays, one whose model was renamed isn't counted twice, and a scan that
   couldn't read everything only adds."""
-  days = dict(saved)
-  for day, new in scan["days"].items():
-    sessions = dict(days.get(day, {"sessions": {}})["sessions"])
+  days, new_days = ({day: dict(entry["sessions"]) for day, entry in saved.items()}, {day: dict(sessions) for day, sessions in scan["days"].items()})
+  for key in scan.get("totals", []): only_growth(key, days, new_days)
+  for day, new in new_days.items():
+    sessions = days.setdefault(day, {})
     # Only prompts are left of a day saved with its tokens: the same prompts, maybe under another session id.
     leftovers = any(map(tokens_in, sessions.values())) and not any(map(tokens_in, new.values()))
     for key, found in new.items():
@@ -319,23 +376,27 @@ def merge(saved, scan):
       if had:
         sessions[key] = {"models": max(found, had, key=tokens_in)["models"], "prompts": max(found["prompts"], had["prompts"])}
         if found.get("quiet") and had.get("quiet"): sessions[key]["quiet"] = True
+        for list in ("items", "of"):
+          if list in found or list in had: sessions[key][list] = sorted({*found.get(list, []), *had.get(list, [])})
       elif not leftovers: sessions[key] = found
-    days[day] = {"sessions": sessions}
-  return days
+  return {day: {"sessions": sessions} for day, sessions in days.items() if sessions}
 
 
 def saved_history(agent):
   """The saved days, {} before the first scan. A file that can't be read raises: it is never started over."""
   path = STATE / f"{agent}.json"
-  if not path.exists(): return {"days": {}, "complete": True}
+  if not path.exists(): return {"days": {}, "complete": True, "zones": [[0, zone()]]}
   value = json.loads(path.read_text())
-  def numbers(list): return all(type(n) in (int, float) for n in list)
+  def count(n): return type(n) is int and 0 <= n < 2**53
+  def names(list): return all(type(name) is str and name for name in list)
+  def tokens(ten): return len(ten) == 10 and all(map(count, ten)) and ten[8] <= ten[3] and ten[9] <= ten[7]
   try:
-    good = value["version"] == 1 and type(value["complete"]) is bool and isinstance(value.get("families", {}), dict)
+    good = value["version"] == 2 and type(value["complete"]) is bool and bool(value["zones"]) and all(count(since) and type(name) is str for since, name in value["zones"])
     for day, entry in value["days"].items():
       datetime.date.fromisoformat(day)
-      for one in entry["sessions"].values(): good = good and numbers([one["prompts"]]) and all(len(ten) in (8, 10) and numbers(ten) for ten in one["models"].values())
-  except (AttributeError, KeyError, TypeError): good = False
+      for one in entry["sessions"].values():
+        good = good and count(one["prompts"]) and all(map(tokens, one["models"].values())) and names(one.get("items", [])) and names(one.get("of", []))
+  except (AttributeError, KeyError, TypeError, ValueError): good = False
   if not good: raise ValueError(f"{path}: not a history this version knows")
   return value
 
@@ -350,8 +411,11 @@ def sandboxed(agent):
   """The whole disk read-only and no network. Gemini's database can't be read without a scratch file beside
   it, nor OpenCode's while OpenCode is closed, so their folders get a layer whose writes are thrown away."""
   folders = [Path.home() / ".gemini"] if agent == "agy" else []
-  opencode = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "opencode"
-  if not any(opencode.glob("*.db-shm")): folders.append(opencode)
+  data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "opencode"
+  # The database the collector reads. While OpenCode is open its scratch file is there, and is needed as it is.
+  database = data / Path(os.environ.get("OPENCODE_DB", "").strip() or "opencode.db").expanduser()
+  if not os.environ.get("OPENCODE_DB", "").strip() and not database.is_file(): database = data / "opencode-v2.db"
+  if database.is_file() and not Path(f"{database}-shm").exists(): folders.append(database.parent)
   # A link can't be mounted on, but what it leads to can.
   layer = [part for folder in folders if folder.is_dir() for part in ("--overlay-src", str(folder.resolve()), "--tmp-overlay", str(folder.resolve()))]
   return ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--ro-bind", str(HERE), str(HERE),
@@ -361,21 +425,25 @@ def sandboxed(agent):
 
 def scan_all():
   if not shutil.which("bwrap"): return {agent: "failed" for agent in AGENTS}
-  running = {a: subprocess.Popen(sandboxed(a), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) for a in AGENTS}
-  problems = {}
-  for agent, process in running.items():
+  running, problems = {}, {}
+  for agent in AGENTS:
+    try: saved = saved_history(agent)
+    except (ValueError, OSError):
+      problems[agent] = "failed"
+      continue
+    if saved["zones"][-1][1] != zone(): saved["zones"].append([int(time.time()), zone()])
+    with tempfile.TemporaryFile("w+") as known:
+      json.dump(saved, known)
+      known.seek(0)
+      running[agent] = saved, subprocess.Popen(sandboxed(agent), stdin=known, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+  for agent, (saved, process) in running.items():
     try:
       scan = json.loads(process.communicate(timeout=120)[0])
       if process.returncode: raise ValueError
-      saved = saved_history(agent)
-      known = saved.get("families", {})
-      if saved.get("zone", scan["zone"]) != scan["zone"]: saved["days"] = rezoned(saved["days"], scan)
-      families(scan, known, saved["days"])
+      write(STATE / f"{agent}.json", {"version": 2, "days": merge(saved["days"], scan), "complete": scan["complete"], "zones": saved["zones"]})
     except (ValueError, OSError, subprocess.TimeoutExpired):
       process.kill()
       problems[agent] = "failed"
-      continue
-    write(STATE / f"{agent}.json", {"version": 1, "days": merge(saved["days"], scan), "complete": scan["complete"], "zone": scan["zone"], "families": known})
   return problems
 
 
@@ -395,9 +463,9 @@ def page(problems):
       for session in entry["sessions"].values():
         for model, ten in session["models"].items():
           shown = model if agent == "local" else base_name(model)
-          merged[shown] = [a + b for a, b in zip(merged.get(shown, [0] * 10), ten + [0] * (10 - len(ten)))]
+          merged[shown] = added(merged.get(shown, [0] * 10), ten)
       for model, ten in merged.items():
-        price = price_of(agent, model)
+        price = price_of(agent, model, day)
         rows.append([day, agent, model, [ten[i] + ten[i + 4] for i in range(4)], dollars(price, ten), long_extra(price, ten)])
         models[agent + "/" + model] = {"local": agent == "local", "as": (price or {}).get("as", ""), "exact": (price or {}).get("exact", True)}
   return {"version": 1, "today": datetime.date.today().isoformat(), "scannedAt": int(time.time()), "sandbox": bool(shutil.which("bwrap")), "agents": agents, "rows": rows,
@@ -407,7 +475,8 @@ def page(problems):
 def main():
   if sys.argv[1:2] == ["--agent"]:
     if os.environ.get("USAGE_SANDBOX") != "1": os.execvp("bwrap", sandboxed(sys.argv[2]))
-    return scan_agent(sys.argv[2])
+    known = "" if sys.stdin.isatty() else sys.stdin.read()
+    return scan_agent(sys.argv[2], json.loads(known) if known else {"days": {}, "zones": [[0, zone()]]})
   STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
   if sys.argv[1:] == ["--saved"]: return print(json.dumps(page({}), separators=(",", ":")))
   with open(STATE / "lock", "w") as lock:

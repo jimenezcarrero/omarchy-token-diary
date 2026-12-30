@@ -13,9 +13,9 @@ for agent, models in USE.items():
     for model, (first, last, often, size) in models.items():
       if ago in (first, last) or first > ago > last and rnd.random() < often:
         n = size * rnd.uniform(.3, 1.7)
-        used[model] = [int(6e5 * n), int(2e5 * n), int(3e7 * n), int(8e5 * n) if agent == "claude" else 0, 0, 0, 0, 0]
+        used[model] = [int(6e5 * n), int(2e5 * n), int(3e7 * n), int(8e5 * n) if agent == "claude" else 0, 0, 0, 0, 0, 0, 0]
     if agent == "claude" and ago in (119, 120): used = None
     if used or used is None:
       day = (today - datetime.timedelta(ago)).isoformat()
-      days[day] = {"sessions": {f"{agent}{ago:03}{i}": {"models": used if not i and used else {}, "prompts": rnd.randint(1, 20)} for i in range(rnd.randint(1, 2))}, "complete": True}
-  with open(f"{out}/{agent}.json", "w") as handle: json.dump({"version": 1, "days": days, "complete": True}, handle)
+      days[day] = {"sessions": {f"{agent}{ago:03}{i}": {"models": used if not i and used else {}, "prompts": rnd.randint(1, 20)} for i in range(rnd.randint(1, 2))}}
+  with open(f"{out}/{agent}.json", "w") as handle: json.dump({"version": 2, "days": days, "complete": True, "zones": [[0, ""]]}, handle)

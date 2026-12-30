@@ -13,6 +13,7 @@ ShellRoot {
   property var page
   property var whole
   property int step: 0
+  property int waits: 10
   PluginBarApi {
     id: api
     pluginId: "jimenezcarrero.agents-usage"; moduleName: "jimenezcarrero.agents-usage"
@@ -319,5 +320,5 @@ ShellRoot {
     function() { check("back opens the menu", root.menu.opened && !root.page.opened); root.menu.close(); root.menu.open() },
     function() { var n = 0; var row = root.find(root.menu.hero, "usageButton").parent; for (var i = 0; i < row.children.length; i++) if (row.children[i].objectName === "usageButton") n++; check("one button after reopening", n === 1); check("the end", true); Qt.quit() }
   ]
-  Timer { interval: 900; repeat: true; running: true; onTriggered: if (!root.then && root.step < root.steps.length) root.steps[root.step++]() }
+  Timer { interval: 900; repeat: true; running: true; onTriggered: if (root.page && root.page.opened && !root.page.page && root.waits > 0) root.waits--; else if (!root.then && root.step < root.steps.length) root.steps[root.step++]() }
 }

@@ -69,7 +69,7 @@ omarchy-shell jimenezcarrero.agents-usage toggle
 
 ## Prices
 
-`prices.json` holds the makers' prices and the day they were read. Nothing updates them by itself, and a model without a price is named on the page instead of being guessed.
+`prices.json` holds the makers' prices and the day they were read. A change a maker has announced is in it with the day it starts. Nothing else updates by itself, and a model without a price is named on the page instead of being guessed.
 
 Your own prices go in `~/.config/agents-usage/prices.json`. They win over the plugin's, and updates leave them alone. All are US dollars for a million tokens:
 
@@ -93,7 +93,7 @@ Your own prices go in `~/.config/agents-usage/prices.json`. They win over the pl
 
 - **The count reads** what the agents keep on your computer, with Omarchy's own collectors: their session files, prompt history and settings. Those of other programs that use the same models, such as OpenCode and pi, count too. That happens in a sandbox: the disk is read-only and there is no internet connection. It counts only when the page is opened, or when you press R.
 - **How sure the figures are:** they are as good as what the agents write down. Where a record doesn't say how long Claude keeps a cache write, the dearer hour is assumed.
-- **It saves** days, model names, counts, your time zone, and short hashes of session and reply ids in `~/.local/state/agents-usage/`. Never prompts, answers, file names or project names. The history has no end date: it stays when an agent deletes its old sessions, until you delete it. The page shows the last 12 months.
+- **It saves** days, model names, counts, your time zones, and short hashes of session, reply and prompt ids in `~/.local/state/agents-usage/`. Never prompts, answers, file names or project names. The history has no end date: it stays when an agent deletes its old sessions, until you delete it. The page shows the last 12 months.
 - **The count and the page send nothing** anywhere. The menu around them is Omarchy's own and does what it always does, such as asking the providers for your limits.
 
 ## For developers

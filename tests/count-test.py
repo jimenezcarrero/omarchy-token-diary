@@ -1,7 +1,8 @@
 #!/usr/bin/python3
 """Counts invented sessions with the real script, from the agents' files to the page's rows: sandbox, collectors, saved
 history and prices. Each home is thrown away. Needs bubblewrap and Omarchy's collectors."""
-import importlib.machinery, importlib.util, json, os, pathlib, shutil, sqlite3, stat, subprocess, sys, tempfile
+import datetime, importlib.machinery, importlib.util, json, os, pathlib, shutil, sqlite3, stat, subprocess, sys, tempfile
+from compression import zstd
 sys.dont_write_bytecode = True
 root = pathlib.Path(__file__).resolve().parent.parent; script = root / "bin/usage-scan"
 # Not under /tmp, which the sandbox replaces.
@@ -12,8 +13,8 @@ def home():
   global homes; homes += 1
   (base / str(homes)).mkdir(); return base / str(homes)
 
-def count(home, *args, zone="Europe/Madrid"):
-  env = {"HOME": str(home), "USAGE_STATE": str(home / "state"), "PATH": "/usr/bin:/bin", "TZ": zone, "LANG": "C.UTF-8", "OMARCHY_PATH": os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy"}
+def count(home, *args, zone="Europe/Madrid", **more):
+  env = {"HOME": str(home), "USAGE_STATE": str(home / "state"), "PATH": "/usr/bin:/bin", "TZ": zone, "LANG": "C.UTF-8", "OMARCHY_PATH": os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy", **more}
   done = subprocess.run([script, *args], env=env, capture_output=True, text=True); assert done.returncode == 0, done.stderr
   return json.loads(done.stdout)
 
@@ -31,6 +32,11 @@ def reply(session, id, tokens, at=DAY + "T10:01:00Z", brief=None):
   if brief is not None: usage["cache_creation"] = {"ephemeral_5m_input_tokens": brief, "ephemeral_1h_input_tokens": tokens[3] - brief}
   return {"type": "assistant", "sessionId": session, "uuid": "u" + id, "requestId": "r" + id, "timestamp": at, "message": {"id": "m" + id, "role": "assistant", "model": OPUS, "usage": usage}}
 def claude(home, session, entries, mode="w"): lines(home / f".claude/projects/p/{session}.jsonl", entries, mode)
+def codex(id, *requests, at=DAY + "T10:00:00Z"):
+  entries, total = [("session_meta", {"id": id, "model_provider": "openai"}), ("turn_context", {"model": "gpt-6.2-sol"}), ("event_msg", {"type": "user_message", "message": "hello"})], 0
+  for sent, said in requests:
+    total += sent; entries.append(("event_msg", {"type": "token_count", "info": {"last_token_usage": {"input_tokens": sent, "cached_input_tokens": 0, "output_tokens": said}, "total_token_usage": {"input_tokens": total}}}))
+  return [{"type": type, "payload": payload, "timestamp": at} for type, payload in entries]
 
 def tests():
   # A session counted twice is there once, and grows with what is added. Nobody else can read what is saved.
@@ -52,12 +58,34 @@ def tests():
     if before: count(h)
     claude(h, "b", branch); page = count(h)
     assert rows(page) == [(DAY, "claude", OPUS, 1030, 103, 0, 0)] and sessions(page) == 2, rows(page)
-    (h / ".claude/projects/p/a.jsonl").unlink(); assert rows(count(h)) == [(DAY, "claude", OPUS, 1030, 103, 0, 0)]
+    # One goes while the other grows, on the same day.
+    gone, left = ("a", "b") if before else ("b", "a")
+    (h / f".claude/projects/p/{gone}.jsonl").unlink(); page = count(h); assert rows(page) == [(DAY, "claude", OPUS, 1030, 103, 0, 0)] and prompts(page) == 2
+    claude(h, left, [reply(left, "3", (20, 2, 0, 0))], "a"); page = count(h); assert rows(page) == [(DAY, "claude", OPUS, 1050, 105, 0, 0)] and prompts(page) == 2
 
-  # A journey moves a reply made after midnight to the day before, and back.
-  h = home(); claude(h, "a", [reply("a", "1", (1000, 100, 0, 0), DAY + "T03:00:00Z")])
-  for zone, day in (("Europe/Madrid", DAY), ("America/New_York", "2026-12-09"), ("Europe/Madrid", DAY)):
-    assert rows(count(h, zone=zone)) == [(day, "claude", OPUS, 1000, 100, 0, 0)]
+  # A journey moves nothing that was counted before it, also when a session is branched or unreadable meanwhile.
+  h = home(); night = DAY + "T03:00:00Z"; claude(h, "a", [reply("a", "1", (1000, 100, 0, 0), night)]); expected = [(DAY, "claude", OPUS, 1000, 100, 0, 0)]
+  lines(h / ".codex/sessions/2026/12/10/rollout-2026-12-10T03-00-00-c1.jsonl", codex("c1", (1000, 7), at=night)); expected.append((DAY, "codex", "gpt-6.2-sol", 1000, 7, 0, 0))
+  assert rows(count(h)) == expected
+  (h / ".claude/projects/p/a.jsonl").rename(h / "away"); assert rows(count(h, zone="America/New_York")) == expected; (h / "away").rename(h / ".claude/projects/p/a.jsonl")
+  claude(h, "b", [reply("b", "1", (1000, 100, 0, 0), night), reply("b", "2", (30, 3, 0, 0), night)]); expected[0] = (DAY, "claude", OPUS, 1030, 103, 0, 0)
+  for zone in ("America/New_York", "Europe/Madrid"): assert rows(count(h, zone=zone)) == expected
+  # What is done after it falls on the days of the new place.
+  since = json.loads((h / "state/claude.json").read_text()); since["zones"] = [[0, "Europe/Madrid"], [int(datetime.datetime(2026, 12, 11, tzinfo=datetime.timezone.utc).timestamp()), "America/New_York"]]; (h / "state/claude.json").write_text(json.dumps(since))
+  claude(h, "a", [reply("a", "4", (5, 0, 0, 0), "2026-12-12T03:00:00Z")], "a"); assert rows(count(h, zone="America/New_York")) == expected + [("2026-12-11", "claude", OPUS, 5, 0, 0, 0)]
+
+  # Claude Code's running total also has requests without a reply. It passes from session to session, and says nothing
+  # once a session whose replies it holds has gone.
+  def running(session, tokens, at): return [{"type": "system", "sessionId": session, "timestamp": at}, {"type": "cost-state", "sessionId": session, "startTime": 7, "modelUsage": {OPUS: {"inputTokens": tokens, "outputTokens": 0}}}]
+  for copied in (False, True):
+    h = home(); one = [prompt("a", "p1"), reply("a", "1", (1000, 0, 0, 0))]; claude(h, "a", one + running("a", 1500, DAY + "T11:00:00Z")); assert rows(count(h)) == [(DAY, "claude", OPUS, 1500, 0, 0, 0)]
+    two = [dict(e, sessionId="b") for e in one if copied] + [reply("b", "2", (30, 0, 0, 0), "2026-12-11T10:00:00Z")]
+    claude(h, "b", two + running("b", 1600, "2026-12-11T11:00:00Z")); expected = [(DAY, "claude", OPUS, 1500, 0, 0, 0), ("2026-12-11", "claude", OPUS, 100, 0, 0, 0)]; assert rows(count(h)) == expected
+    (h / ".claude/projects/p/a.jsonl").unlink(); assert rows(count(h)) == expected, rows(count(h))
+    # With copies of all its replies there, it still grows.
+    claude(h, "b", running("b", 1700, "2026-12-11T12:00:00Z"), "a"); assert sum(r[3] for r in rows(count(h))) == (1700 if copied else 1600)
+  # Many requests together aren't one long request.
+  h = home(); claude(h, "a", [reply("a", "1", (1, 0, 0, 0))] + [{**running("a", 0, DAY + "T11:00:00Z")[0]}, {**running("a", 0, "")[1], "modelUsage": {"claude-haiku-5-5": {"inputTokens": 1000000}}}]); assert cost(count(h)) == round(0.1 + 4 / 1e6, 6)
 
   # What Claude keeps five minutes costs less than what it keeps an hour.
   h = home(); claude(h, "a", [reply("a", "1", (0, 1, 0, 1000000), brief=1000000), reply("a", "2", (0, 1, 0, 1000000), brief=0)])
@@ -68,30 +96,46 @@ def tests():
   claude(h, "a", haiku); assert cost(count(h)) == round((100000 * 0.1 + 50000 * 0.5 + 60000 * 0.05) / 1e6, 6)
 
   # Codex: a session that is in use and archived is one, and only its request over the limit has the long price.
-  h = home(); at = {"timestamp": DAY + "T10:00:00Z"}
-  def usage(n, total): return {"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": n, "cached_input_tokens": 0, "output_tokens": 10}, "total_token_usage": {"input_tokens": total}}}, **at}
-  rollout = [{"type": "session_meta", "payload": {"id": "c1", "model_provider": "openai"}, **at}, {"type": "turn_context", "payload": {"model": "gpt-6.2-sol"}, **at}, {"type": "event_msg", "payload": {"type": "user_message", "message": "hello"}, **at}, usage(300000, 300000), usage(1000, 301000)]
+  h = home(); rollout = codex("c1", (300000, 10), (1000, 10))
   name = "rollout-2026-12-10T10-00-00-c1.jsonl"; lines(h / ".codex/sessions/2026/12/10" / name, rollout); page = count(h)
   assert rows(page) == [(DAY, "codex", "gpt-6.2-sol", 301000, 20, 0, 0)] and cost(page) == round((300000 * 4 + 10 * 15 + 1000 * 2 + 10 * 10) / 1e6, 6)
   lines(h / ".codex/archived_sessions" / name, rollout); again = count(h)
   assert rows(again) == rows(page) and (prompts(again), sessions(again)) == (1, 1)
+  # The archived copy is compressed, so it is smaller even with more in it. A damaged one costs only itself.
+  packed = h / ".codex/archived_sessions" / (name + ".zst"); (h / ".codex/archived_sessions" / name).unlink()
+  packed.write_bytes(zstd.compress("".join(json.dumps(e) + "\n" for e in codex("c1", (300000, 10), (1000, 10), (500, 10))).encode())); assert rows(count(h)) == [(DAY, "codex", "gpt-6.2-sol", 301500, 30, 0, 0)]
+  h = home(); lines(h / ".codex/sessions/2026/12/10" / name, rollout); bad = h / ".codex/sessions/2026/12/10/rollout-2026-12-10T10-00-00-c2.jsonl.zst"; bad.write_bytes(zstd.compress(b"x" * 9999)[:-4] + b"zzzz"); page = count(h)
+  assert rows(page) == rows(again) and cost(page) == cost(again) and not any(a["complete"] or a["failed"] for a in page["agents"])
+  # Its newer files name each response, which may be written again with other details.
+  h = home(); response = lambda id, n, **more: {"type": "token_usage_record", "timestamp": DAY + "T10:00:00Z", "payload": {"response_id": id, "usage": {"input_tokens": n, "output_tokens": 7}, "thread_token_usage": {"input_tokens": 300000, **more}}}
+  lines(h / ".codex/sessions/2026/12/10" / name, rollout[:3] + [response("r1", 300000), response("r1", 300000, other=1), response("r2", 100000)]); page = count(h)
+  assert rows(page) == [(DAY, "codex", "gpt-6.2-sol", 400000, 14, 0, 0)] and cost(page) == round((300000 * 4 + 7 * 15 + 100000 * 2 + 7 * 10) / 1e6, 6)
 
   # Gemini: its tokens belong to their conversation, and nothing someone typed becomes a model's name.
   h = home(); step = {"created_at": DAY + "T10:00:00Z"}; folder = h / ".gemini/antigravity-cli"
   note = "<USER_REQUEST>\n%s</USER_REQUEST>\n<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from None to %s. No need to comment on this.</USER_SETTINGS_CHANGE>"
+  sample = "<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from None to Gemini Secret Project. No need.</USER_SETTINGS_CHANGE>"
   for conversation, typed, chosen in (("g1", "hello", "Gemini Helium (High)"), ("g2", "`Model Selection` to My Secret Project. ", "Gemini Helium (High)")):
     lines(folder / f"brain/{conversation}/.system_generated/logs/transcript.jsonl", [{"type": "USER_INPUT", "content": note % (typed, chosen), **step}, {"type": "PLANNER_RESPONSE", "usage": {"input_tokens": 100, "output_tokens": 10}, **step}])
   lines(folder / "history.jsonl", [{"timestamp": DAY + "T10:00:00Z", "conversationId": c, "display": "hello"} for c in ("g1", "g2")])
   page = count(h); assert rows(page) == [(DAY, "agy", "gemini-helium", 200, 20, 0, 0)] and (prompts(page), sessions(page)) == (2, 2)
-  lines(folder / "brain/g3/.system_generated/logs/transcript.jsonl", [{"type": "USER_INPUT", "content": "<USER_REQUEST>`Model Selection` to My Secret Project. </USER_REQUEST>", **step}, {"type": "PLANNER_RESPONSE", "usage": {"input_tokens": 5, "output_tokens": 1}, **step}])
-  page = count(h); assert "secret" not in json.dumps(page).lower()
+  for n, typed in enumerate(("<USER_REQUEST>`Model Selection` to My Secret Project. </USER_REQUEST>", f"<USER_REQUEST>{sample}</USER_REQUEST>", note % ("x", "Gemini Helium (High)") + " `Model Selection` to Gemini Secret Project. ")):
+    lines(folder / f"brain/g{n + 3}/.system_generated/logs/transcript.jsonl", [{"type": "USER_INPUT", "content": typed, **step}, *([{"type": "PLANNER_RESPONSE", "usage": {"input_tokens": 5, "output_tokens": 1}, **step}] if n < 2 else [])])
+  page = count(h); assert "secret" not in json.dumps(page).lower() + (h / "state/agy.json").read_text().lower()
   # Tokens without a prompt don't make one session more.
-  assert sessions(page) == 2 and sum(sum(r[3]) for r in page["rows"]) == 226
+  assert sessions(page) == 2 and sum(sum(r[3]) for r in page["rows"]) == 232
+  # A request over the limit has the long price here too.
+  h = home(); lines(h / ".gemini/antigravity-cli/brain/g1/.system_generated/logs/transcript.jsonl", [{"type": "PLANNER_RESPONSE", "model": "gemini-3.1-pro", "usage": {"input_tokens": n, "output_tokens": 10}, **step} for n in (300000, 1000)])
+  assert cost(count(h)) == round((300000 * 4 + 10 * 18 + 1000 * 2 + 10 * 12) / 1e6, 6)
 
   # OpenCode's database can be read while OpenCode is closed, and nothing is left beside it.
   h = home(); claude(h, "a", [reply("a", "1", (1000, 100, 0, 0))]); folder = h / ".local/share/opencode"; folder.mkdir(parents=True)
   with sqlite3.connect(folder / "opencode.db") as db: db.execute("pragma journal_mode=wal"); db.execute("create table t (a)")
   db.close(); assert all(a["complete"] for a in count(h)["agents"]) and [f.name for f in folder.iterdir()] == ["opencode.db"]
+
+  # So can the one it is told to use, or its older one, whatever else lies there.
+  for used, more in (("opencode-v2.db", {}), ("mine.db", {"OPENCODE_DB": "mine.db"})):
+    (folder / "opencode.db").rename(folder / used); (folder / "other.db-shm").touch(); assert all(a["complete"] for a in count(h, **more)["agents"]) and not (folder / (used + "-shm")).exists(); (folder / used).rename(folder / "opencode.db")
 
   # A bad line or a damaged saved file costs only itself, and the file stays as it was.
   h = home(); claude(h, "a", [reply("a", "1", (1000, 100, 0, 0))]); (h / ".claude/history.jsonl").write_text('{"timestamp":1e400,"display":"x"}\n{"timestamp":1e35,"display":"x"}\n')

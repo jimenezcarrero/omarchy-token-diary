@@ -8,8 +8,8 @@ loader = importlib.machinery.SourceFileLoader("scan", path)
 scan = importlib.util.module_from_spec(importlib.util.spec_from_loader("scan", loader)); loader.exec_module(scan)
 
 def one(tokens, prompts=1, model="m"): return {"models": {model: [tokens] + [0] * 7} if tokens else {}, "prompts": prompts}
-def saved(complete=True, **sessions): return {"d1": {"sessions": sessions, "complete": complete}}
-def merged(old, complete=True, **sessions): return scan.merge(old, {"days": {"d1": sessions}, "complete": complete})["d1"]["sessions"]
+def saved(complete=True, **sessions): return {"d1": {"sessions": sessions}}
+def merged(old, complete=True, **sessions): return scan.merge(old, {"days": {"d1": sessions}})["d1"]["sessions"]
 def total(sessions): return sum(sum(map(sum, s["models"].values())) for s in sessions.values())
 
 assert total(merged(saved(a=one(100)), a=one(150))) == 150                                      # a session grows
@@ -18,11 +18,19 @@ assert merged(saved(a=one(100, 5)), a=one(40, 1)) == {"a": one(100, 5)}         
 assert merged(saved(a=one(100, 1, "codex")), a=one(100, 1, "real")) == {"a": one(100, 1, "real")}  # renamed, not doubled
 assert merged(saved(a=one(100, 5)), a=one(150, 1)) == {"a": one(150, 5)}                        # prompts never shrink
 assert merged(saved(a=one(100, 1)), a=one(0, 3)) == {"a": one(100, 3)}
-assert "d0" in scan.merge({"d0": saved()["d1"]}, {"days": {}, "complete": True})                # a day all gone
+assert "d0" in scan.merge({"d0": saved(a=one(1))["d1"]}, {"days": {}})                # a day all gone
 assert merged(saved(a=one(100, 3)), b=one(0, 3)) == {"a": one(100, 3)}                          # only its prompts left
 # A scan that couldn't read everything adds what it found, and takes nothing away.
 assert total(merged(saved(a=one(100), b=one(30)), False, a=one(150))) == 180
 assert total(merged(saved(a=one(100)), False, a=one(50))) == 100
+
+# A running total passes to other days as its sessions come and go: the saved ones stay, and only its growth is added.
+def ten(n): return [n] + [0] * 9
+def running(days): return {day: {"sessions": {"t": {"models": {"m": ten(n)}, "prompts": 0, "quiet": True}}} for day, n in days.items()}
+def grown(new):
+  days = scan.merge(running({"d1": 5, "d2": 3}), {"days": {day: entry["sessions"] for day, entry in running(new).items()}, "totals": ["t"]})
+  return [days.get(day, {"sessions": {}})["sessions"].get("t", {"models": {"m": [0]}})["models"]["m"][0] for day in ("d1", "d2", "d3")]
+assert [grown(new) for new in ({"d2": 8}, {"d2": 10}, {"d2": 6}, {"d1": 5, "d2": 3, "d3": 4}, {"d2": 7, "d3": 4})] == [[5, 3, 0], [5, 5, 0], [5, 3, 0], [5, 3, 4], [5, 3, 3]]
 
 # Every price in the list is whole, and none is missing for long requests only.
 listed = json.loads((scan.HERE / "prices.json").read_text())
@@ -35,7 +43,7 @@ full = {"input": 9, "output": 8, "read": 0}
 mine = scan.with_own(shared, {"models": {"a": full}, "local": {"x": full}, "eur_per_usd": 0.9, "other": 1})
 assert mine == {"models": {"a": full, "b": {"input": 3}}, "local": {"x": full}, "eur_per_usd": 0.9}
 # An entry that isn't complete, or isn't numbers, is left out instead of making something free or failing.
-for bad in ({"input": 9}, dict(full, input="9"), dict(full, read=-1), dict(full, output=True), dict(full, long={"input": 1}, long_over=5), dict(full, long=dict(full, write=1), long_over=5), 7):
+for bad in ({"input": 9}, dict(full, input="9"), dict(full, read=-1), dict(full, output=True), dict(full, long={"input": 1}, long_over=5), dict(full, long=dict(full, write=1), long_over=5), {**full, "from": {"2027-01-01": {"input": 1}}}, 7):
   with contextlib.redirect_stderr(io.StringIO()) as said: assert scan.with_own(shared, {"models": {"a": bad}, "eur_per_usd": "1"}) == shared
   assert "prices: a" in said.getvalue()
 assert shared["models"]["a"] == {"input": 1, "write": 2} and scan.with_own(shared, {}) == shared
@@ -57,6 +65,20 @@ for form in forms:
 scan.STATE.joinpath("claude.json").write_text("{half")
 shown = scan.page({})
 assert [(a["id"], a["failed"]) for a in shown["agents"]] == [("claude", True)] and scan.STATE.joinpath("claude.json").read_text() == "{half"
+
+# An announced price starts on its day.
+assert [scan.price_of("agy", "gemini-3.8-flash-high", day)["input"] for day in ("2026-12-31", "2027-01-01")] == [0.75, 1.5] and scan.price_of("agy", "gemini-4-carbon", "2027-01-12")["write"] == 5
+
+# A saved file with impossible numbers is refused, never shown.
+def held(one, zones=[[0, ""]]): return json.dumps({"version": 2, "complete": True, "zones": zones, "days": {"2026-12-10": {"sessions": {"a": one}}}})
+fine = {"models": {"m": [1, 1, 1, 5, 0, 0, 0, 0, 5, 0]}, "prompts": 1, "items": ["x"]}
+wrong = [{**fine, "models": {"m": ten}} for ten in ([1] * 8, [-1] + [0] * 9, [1.5] + [0] * 9, [0] * 8 + [1, 0], None)] + [{**fine, "items": [[]]}, {**fine, "prompts": True}, {"prompts": 1}]
+for text, good in [(held(fine), True)] + [(held(one), False) for one in wrong] + [(held(fine).replace("[1, 1", "[1e400, 1"), False), (held(fine, []), False), (held(fine, [["0", ""]]), False)]:
+  scan.STATE.joinpath("codex.json").write_text(text)
+  try: scan.saved_history("codex"); read = True
+  except ValueError: read = False
+  assert read == good, text
+scan.STATE.joinpath("codex.json").unlink()
 
 price = {"input": 1, "output": 10, "read": 0.1, "write": 2, "long": {"input": 2, "output": 15, "read": 0.2, "write": 4}}
 m = 1000000
