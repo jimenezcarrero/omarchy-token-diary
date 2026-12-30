@@ -173,12 +173,12 @@ function modelGrid(page, agent, metric, range, from, by, ascending) {
 }
 
 // One bar per column: `value` is everything of the agent, whatever the model, and `part` what the chosen model has
-// of it, null when it was used but has no price. States as in `calendar`.
+// of it, null when it was used but has no price. `by` is what each agent has of it, for the stack. States as in `calendar`.
 function trend(page, scope, metric, range, from) {
   var span = spans(page, range, from), first = "", agent = scope.agent
   // Savings and money spent never add up: a local model is a part of what was saved.
   if (metric === "cost" && !agent && isLocalOnly(page, scope)) agent = "local"
-  var found = span.columns.map(function() { return { value: 0, part: 0, rows: false, prompts: false, used: false, priced: false } })
+  var found = span.columns.map(function() { return { value: 0, part: 0, by: {}, rows: false, prompts: false, used: false, priced: false } })
   // What is known of a record's column, or null when it is another agent's or outside the columns.
   function at(record) {
     if (first === "" || record[0] < first) first = record[0]
@@ -191,6 +191,7 @@ function trend(page, scope, metric, range, from) {
     if (metric === "prompts") return
     var value = amount(row, metric, agent === "local")
     one.value += value
+    if (value) one.by[row[1]] = (one.by[row[1]] || 0) + value
     if (!scope.model || !inScope(row, scope)) return
     one.part += value
     one.used = true
@@ -200,14 +201,22 @@ function trend(page, scope, metric, range, from) {
     var one = at(a)
     if (!one || !a[2]) return
     one.prompts = true
-    if (metric === "prompts") one.value += a[2]
+    if (metric !== "prompts") return
+    one.value += a[2]
+    one.by[a[1]] = (one.by[a[1]] || 0) + a[2]
   })
   var cells = span.columns.map(function(column, n) {
     var one = found[n]
-    return { day: column.day, to: column.to, row: 0, value: one.value, part: metric === "cost" && one.used && !one.priced ? null : one.part,
+    return { day: column.day, to: column.to, row: 0, value: one.value, by: one.by, part: metric === "cost" && one.used && !one.priced ? null : one.part,
       state: one.value > 0 ? "used" : one.rows ? "other" : one.prompts ? "prompts" : column.to < first ? "none" : "idle", level: 3 }
   })
   return { columns: span.columns, weekly: span.weekly, cells: cells }
+}
+
+// The agents in the bars, always in this order from the bottom up, so each keeps its place and shade.
+var FAMILIES = ["claude", "codex", "agy", "local"]
+function families(cells) {
+  return FAMILIES.filter(function(id) { return cells.some(function(cell) { return cell.by && cell.by[id] > 0 }) })
 }
 
 // How the range compares with the same number of days before it: 0.25 is a quarter more. Null where that would

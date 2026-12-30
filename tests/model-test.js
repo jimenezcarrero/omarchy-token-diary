@@ -83,6 +83,11 @@ exact(last(busy, "codex", "codex/new", "tokens"), [[6, 5, "used"], [0, 0, "idle"
 exact(last(M.withoutReread(busy), "", "claude/big", "tokens"), [[10, 5, "used"], [2, 0, "used"]])
 exact(last(busy, "", "codex/new", "cost"), [[5, null, "used"], [0, 0, "other"]])
 exact(last(busy, "", "local/small", "cost"), [[0.5, 0.5, "used"], [0.5, 0.5, "used"]])
+// The stack: what each agent has of a column adds up to it, in an order of its own; savings aren't in it under Cost.
+const by = (p, scope, metric, range) => M.trend(p, scope, metric, range, "").cells.slice(-1)[0].by
+exact([by(busy, all, "tokens", "365"), by(busy, all, "cost", "365"), by(busy, { agent: "codex", model: "" }, "tokens", "365")], [{ claude: 10, codex: 6, local: 2 }, { claude: 3, codex: 2 }, { codex: 6 }])
+exact([M.families(M.trend(busy, all, "tokens", "365", "").cells), M.families(M.trend(busy, all, "cost", "365", "").cells), M.families([])], [["claude", "codex", "local"], ["claude", "codex"], []])
+for (const metric of ["tokens", "cost", "prompts"]) for (const c of bar(all, metric, "30")) same(Object.values(c.by).reduce((a, b) => a + b, 0).toFixed(6), c.value.toFixed(6))
 // Trend for local models alone is their savings, by agent as by model; and days with prompts only are marked with a model chosen too.
 same([bar({ agent: "local", model: "" }, "cost", "7"), bar({ agent: "", model: "local/small" }, "cost", "7")].map(c => c.reduce((t, x) => t + x.value, 0).toFixed(2)), ["0.30", "0.30"])
 same(bar({ agent: "", model: "codex/new" }, "tokens", "30").filter(c => c.day === "2026-02-20").map(c => c.state), ["prompts"])

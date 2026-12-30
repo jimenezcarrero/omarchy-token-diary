@@ -56,6 +56,15 @@ Panel {
   property var sections: Model.layout("").sections
   property var columns: Model.layout("").columns
   property bool customising: false
+  // The page of keys and words, in place of everything else.
+  property bool helping: false
+  readonly property var helpLines: ({
+    move: ["arrows", "enter", "scroll", "ends"],
+    filter: ["time", "agent", "model", "reread", "reset"],
+    show: ["view", "measure", "breakdown", "share", "sort", "turn"],
+    page: ["customise", "count", "help", "back"],
+    words: ["new", "output", "read", "write", "cost", "saved"]
+  })
   // The line of its list that the keys are on.
   property string line: ""
   readonly property bool charted: Model.isOn(sections, "chart")
@@ -78,6 +87,11 @@ Panel {
   readonly property string lastDay: page ? (to || page.today) : ""
   readonly property var grid: counted && byModel ? Model.modelGrid(counted, agent, metric, range, from, sortBy, ascending) : null
   readonly property var bars: counted && view === "trend" ? Model.trend(counted, scope, metric, range, from) : null
+  // Trend stacks the agents where it shows all of them, and not one model's part.
+  readonly property var stacked: bars && agent === "" && model === "" ? Model.families(bars.cells) : []
+  // Shades of the theme's main colour: its other colours are too alike in most themes.
+  function shade(id) { return Util.alpha(ink, [1, 0.62, 0.38, 0.22][Math.max(0, Model.FAMILIES.indexOf(id))]) }
+  function agentName(id) { var one = page.agents.filter(function(a) { return a.id === id })[0]; return one ? one.name : id }
   readonly property var cells: grid ? grid.cells : bars ? bars.cells : counted ? Model.calendar(counted, scope, metric) : []
   readonly property int perColumn: grid ? Math.max(1, grid.rows.length) : bars ? 1 : 7
   readonly property var totals: counted ? Model.summary(counted, scope, firstDay, lastDay, metric) : null
@@ -185,6 +199,7 @@ Panel {
   }
 
   onOpenedChanged: {
+    helping = false
     if (!opened) return
     // Again each time: the page of another screen can have changed it.
     choice.reload()
@@ -291,6 +306,28 @@ Panel {
     }
   }
 
+  // A titled list in Help: what to press, or a word, and what it means.
+  component HelpGroup: Column {
+    id: group
+    property string what: ""
+    property real first: 0
+    width: parent.width
+    spacing: Style.space(5)
+    Label { text: strings.t("help." + group.what); font.bold: true; bottomPadding: Style.space(2) }
+    Repeater {
+      model: root.helpLines[group.what]
+      Item {
+        id: helpLine
+        required property string modelData
+        objectName: "usageHelpLine"
+        width: group.width
+        height: Math.max(term.height, meaning.height)
+        Label { id: term; width: group.first; text: strings.t("help." + helpLine.modelData + ".key") }
+        Label { id: meaning; x: group.first; width: parent.width - x; wrapMode: Text.WordWrap; color: root.dim; text: strings.t("help." + helpLine.modelData) }
+      }
+    }
+  }
+
   // A line under the page about its figures.
   component Note: Label {
     width: parent.width
@@ -320,7 +357,7 @@ Panel {
     content: PanelKeyCatcher {
       id: keys
       anchors.fill: parent
-      implicitHeight: column.implicitHeight
+      implicitHeight: flick.contentHeight
       // For the page's own properties, which can't see into the panel.
       readonly property bool kindsFit: calendar.kindsFit
 
@@ -337,7 +374,17 @@ Panel {
         column.forceLayout()
         scrollTo(list.y)
       }
+      // Help starts at its top, and the page comes back where it was.
+      property real leftAt: 0
+      Connections {
+        target: root
+        function onHelpingChanged() {
+          if (root.helping) { keys.leftAt = flick.contentY; flick.contentY = 0 }
+          else Qt.callLater(function() { keys.scrollTo(keys.leftAt) })
+        }
+      }
       onMoveRequested: function(dx, dy) {
+        if (root.helping) { scrollTo(flick.contentY + dy * Style.space(60)); return }
         if (root.customising) {
           if (dy) root.nextLine(dy)
           else if (root.line !== "") root.change(root.line, dx)
@@ -364,11 +411,13 @@ Panel {
         // The key catcher takes X for delete, which this page doesn't have.
         else if (event.text === "x") keys.textKey("x", event.modifiers)
       }
-      onActivateRequested: if (root.customising) { if (root.line !== "") root.change(root.line, 0) } else if (root.cursor >= 0) root.pick(root.cursor)
-      onCloseRequested: if (root.customising) root.toggleList(); else if (root.from !== "" || root.cursor >= 0) root.clear(); else if (root.model !== "") root.model = ""; else root.back()
+      onActivateRequested: if (root.helping) return; else if (root.customising) { if (root.line !== "") root.change(root.line, 0) } else if (root.cursor >= 0) root.pick(root.cursor)
+      onCloseRequested: if (root.helping) root.helping = false; else if (root.customising) root.toggleList(); else if (root.from !== "" || root.cursor >= 0) root.clear(); else if (root.model !== "") root.model = ""; else root.back()
       onTabRequested: function(direction) { if (root.menu) root.menu.switchPanel(direction) }
       onTextKey: function(text, modifiers) {
-        if (text === "r") root.refresh()
+        if (text === "?") root.helping = !root.helping
+        else if (root.helping) return
+        else if (text === "r") root.refresh()
         else if (text === "v") root.chosenMetric = root.after(root.measures, root.metric)
         else if (text === "x") root.excludeReread = !root.excludeReread
         else if (text === "g") root.view = root.after(root.views, root.view)
@@ -392,7 +441,7 @@ Panel {
         id: flick
         anchors.fill: parent
         contentWidth: width
-        contentHeight: column.implicitHeight
+        contentHeight: root.helping ? help.implicitHeight : column.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height
@@ -400,6 +449,7 @@ Panel {
 
         Column {
           id: column
+          visible: !root.helping
           width: flick.width
           spacing: Style.space(12)
 
@@ -487,9 +537,10 @@ Panel {
                 }
               }
               Button {
+                objectName: "usageHelp"
                 text: "?"
                 fontSize: Style.font.bodySmall
-                tooltipText: strings.t("keys")
+                onClicked: root.helping = true
               }
             }
           }
@@ -844,7 +895,25 @@ Panel {
                     width: calendar.side
                     height: modelData.value > 0 ? Math.max(2, calendar.rowStep * modelData.value / calendar.tallest) : 0
                     opacity: calendar.chosen(modelData) ? 1 : 0.35
-                    Rectangle { anchors.fill: parent; color: root.model === "" ? root.ink : Util.alpha(root.ink, 0.28) }
+                    Rectangle { visible: !root.stacked.length; anchors.fill: parent; color: root.model === "" ? root.ink : Util.alpha(root.ink, 0.28) }
+                    // Every agent on top of those before it, with a gap where there is room for one.
+                    Repeater {
+                      model: root.stacked
+                      Rectangle {
+                        required property string modelData
+                        required property int index
+                        readonly property real below: Model.sum(root.stacked.slice(0, index).map(function(id) { return bar.modelData.by[id] || 0 }))
+                        readonly property real own: bar.modelData.by[modelData] || 0
+                        function up(value) { return bar.modelData.value > 0 ? Math.round(bar.height * value / bar.modelData.value) : 0 }
+                        readonly property real full: up(below + own) - up(below)
+                        objectName: "usageTrendStack"
+                        anchors { bottom: parent.bottom; bottomMargin: up(below) }
+                        width: parent.width
+                        height: full
+                        color: root.shade(modelData)
+                        Rectangle { visible: parent.below > 0 && parent.full > 2; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Commons.Color.popups.background }
+                      }
+                    }
                     Rectangle {
                       objectName: "usageTrendPart"
                       anchors.bottom: parent.bottom
@@ -906,6 +975,7 @@ Panel {
                 function whole(value) { return root.metric === "cost" && root.localOnly ? strings.t("model.saved").arg(root.shown(value)) : root.shown(value) }
                 function told(cell) {
                   if (!root.bars) return root.shown(cell.value)
+                  if (root.stacked.length > 1) return whole(cell.value) + "   " + root.stacked.filter(function(id) { return cell.by[id] > 0 }).map(function(id) { return root.agentName(id) + " " + root.shown(cell.by[id]) }).join(" · ")
                   if (root.model === "") return whole(cell.value)
                   if (cell.part === null && !cell.value) return strings.t("model.unknown")
                   return strings.t("trend.part").arg(cell.part === null ? strings.t("model.unknown") : root.shown(cell.part)).arg(whole(cell.value))
@@ -923,6 +993,18 @@ Panel {
                   visible: !parent.hovered
                   spacing: Style.space(4)
                   Label { visible: !!root.bars; text: strings.t("trend.top").arg(caption.whole(calendar.tallest)); color: root.dim; font.pixelSize: Style.font.caption }
+                  Repeater {
+                    model: root.stacked.length > 1 ? root.stacked : []
+                    Row {
+                      id: family
+                      required property string modelData
+                      objectName: "usageFamily"
+                      leftPadding: Style.space(10)
+                      spacing: Style.space(4)
+                      Rectangle { width: Style.space(10); height: width; radius: Style.space(2); color: root.shade(family.modelData); anchors.verticalCenter: parent.verticalCenter }
+                      Label { text: root.agentName(family.modelData); color: root.dim; font.pixelSize: Style.font.caption }
+                    }
+                  }
                   Label { visible: !root.bars; text: strings.t("less"); color: root.dim; font.pixelSize: Style.font.caption }
                   Repeater {
                     model: root.bars ? [] : [0.28, 0.5, 0.74, 1]
@@ -1163,6 +1245,39 @@ Panel {
             selected: root.customising
             onClicked: root.toggleList()
           }
+        }
+
+        // ---- Help: the keys in groups, side by side, and what the words mean
+        Column {
+          id: help
+          objectName: "usageHelpPage"
+          visible: root.helping
+          width: flick.width
+          spacing: Style.space(16)
+          Item {
+            width: parent.width
+            height: closeHelp.implicitHeight
+            Label { anchors.verticalCenter: parent.verticalCenter; text: strings.t("help"); font.pixelSize: Style.font.title; font.bold: true }
+            Button { id: closeHelp; objectName: "usageHelpClose"; anchors.right: parent.right; text: strings.t("help.close"); fontSize: Style.font.bodySmall; onClicked: root.helping = false }
+          }
+          Row {
+            width: parent.width
+            spacing: Style.space(24)
+            Repeater {
+              model: [["move", "filter"], ["show", "page"]]
+              Column {
+                id: side
+                required property var modelData
+                width: (parent.width - parent.spacing) / 2
+                spacing: Style.space(16)
+                Repeater {
+                  model: side.modelData
+                  HelpGroup { required property string modelData; what: modelData; first: Style.space(110) }
+                }
+              }
+            }
+          }
+          HelpGroup { what: "words"; first: Style.space(110) }
         }
       }
     }

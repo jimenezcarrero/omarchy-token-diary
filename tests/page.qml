@@ -81,6 +81,17 @@ ShellRoot {
       var bar = p; while (bar && bar.objectName !== "usageTrendBar") bar = bar.parent
       var cell = cells[bar.index]; return Math.abs(p.height - (cell.value ? bar.height * (cell.part || 0) / cell.value : 0)) < 1.5 && (!p.height || Math.abs(bottom(p) - bottom(bar)) < 1) }))
   }
+  // The agents in each bar: from the bottom up in one order, together as high as the bar, and named under the chart.
+  function stacksRight(name, families) {
+    var all = seen("usageTrendStack"), cells = root.page.cells, bars = seen("usageTrendBar").filter(function(b) { return b.modelData.value > 0 })
+    check(name + ": the agents stacked", root.page.stacked.join() === families && bars.length > 0 && bars.every(function(b) {
+      var own = all.filter(function(s) { return s.parent === b }), top = 0
+      return own.length === root.page.stacked.length && own.every(function(s, i) {
+        var due = b.height * (cells[b.index].by[root.page.stacked[i]] || 0) / cells[b.index].value, fits = s.modelData === root.page.stacked[i] && Math.abs(b.height - s.y - s.height - top) < 0.6 && Math.abs(s.height - due) <= 1.1
+        top += s.height; return fits
+      }) && Math.abs(top - b.height) <= 1 }))
+    check(name + ": each agent named", seen("usageFamily").length === (root.page.stacked.length > 1 ? root.page.stacked.length : 0))
+  }
   // The bars in the rows: behind the figures of one column only, as long as their part of its largest.
   function barsRight(what) {
     var bars = seen("usageBar"), all = root.page.totals.models, due = all.filter(function(m) { return Model.barOf(all, m, what) > 0 })
@@ -200,11 +211,26 @@ ShellRoot {
     function() { check("no breakdown under the days", root.seen("usageCell").length > 300 && !root.shown("Breakdown")); root.page.view = "models"; root.page.breakdown = false; root.press(["g"]) },
     function() {
       check("a real G key goes on to Trend", root.page.view === "trend" && root.seen("usageCell").length === 0 && root.seen("usageTable").length === 1 && !root.shown("Breakdown"))
-      root.stands("the year"); check("the bars add up", Math.abs(root.sum(root.page.cells.map(function(c) { return c.value })) - root.sum(root.page.totals.tokens)) < 1)
-      check("it says how much the tallest is", root.texts(root.page.content).some(function(t) { return t.indexOf("Tallest: ") === 0 })); shoot("trend", function() { root.page.toggleModel("claude/claude-opus-5-5") })
+      root.stands("the year"); root.stacksRight("the year", "claude,codex,agy,local"); check("the bars add up", Math.abs(root.sum(root.page.cells.map(function(c) { return c.value })) - root.sum(root.page.totals.tokens)) < 1)
+      check("it says how much the tallest is", root.texts(root.page.content).some(function(t) { return t.indexOf("Tallest: ") === 0 })); shoot("trend", function() { root.page.cursor = root.page.cells.length - 1 })
     },
     function() {
-      root.stands("one model"); var i = root.page.cells.findIndex(function(c) { return c.part > 0 && c.part < c.value }); check("part of a bar", i >= 0); root.page.cursor = i
+      var c = root.page.cells[root.page.cursor], due = root.page.stacked.filter(function(id) { return c.by[id] > 0 }).map(function(id) { return root.page.agentName(id) + " " + Model.tokens(c.by[id]) }).join(" · ")
+      check("the line says each agent's part", due.indexOf(" · ") > 0 && root.texts(root.page.content).some(function(t) { return t.slice(-due.length) === due })); shoot("trend-line", function() { root.page.cursor = -1; root.page.chosenMetric = "cost" })
+    },
+    function() { root.stands("cost"); root.stacksRight("cost", "claude,codex,agy"); shoot("trend-cost", function() { root.page.chosenMetric = "tokens"; root.press(["?"]) }) },
+    function() {
+      var lines = root.seen("usageHelpLine"), last = lines[lines.length - 1]
+      check("a real ? key opens the help alone", root.page.helping && root.seen("usageHelpPage").length === 1 && root.seen("usageTrendBar").length === 0)
+      check("help fits on one page, every line with words", lines.length === 25 && lines.every(function(l) { return l.height > 0 && root.texts(l).length === 2 && root.texts(l).every(function(t) { return t.length > 0 && t.indexOf("help.") !== 0 }) }) && last.mapToItem(root.seen("usageHelpPage")[0], 0, last.height).y <= Style.space(820))
+      shoot("help", function() { root.press(["g"]) })
+    },
+    function() { check("other keys do nothing behind the help", root.page.helping && root.page.view === "trend"); root.press(["-k", "Escape"]) },
+    function() { check("Esc closes the help only", !root.page.helping && root.page.opened && root.seen("usageTrendBar").length > 20); root.find(root.page.content, "usageHelp").clicked() },
+    function() { check("the button opens it too", root.page.helping); root.press(["?"]) },
+    function() { check("and ? closes it", !root.page.helping && root.page.opened); root.page.toggleModel("claude/claude-opus-5-5") },
+    function() {
+      root.stands("one model"); check("no stack with a model chosen", root.page.stacked.length === 0 && root.seen("usageTrendStack").length === 0 && root.seen("usageFamily").length === 0); var i = root.page.cells.findIndex(function(c) { return c.part > 0 && c.part < c.value }); check("part of a bar", i >= 0); root.page.cursor = i
     },
     function() {
       var c = root.page.cells[root.page.cursor], says = Model.tokens(c.part) + " of " + Model.tokens(c.value)

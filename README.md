@@ -11,14 +11,14 @@ A plugin for the [Omarchy](https://omarchy.org) bar. It is Omarchy's own agents 
 - **Agents:** Claude Code, Codex, Gemini (Antigravity) and Omarchy's local models.
 - **Totals** for today, 7, 30 or 90 days, or 12 months: tokens, cost, prompts, sessions, active days.
 - **Kinds of tokens:** new input, output, re-read context and cache writes. "Without re-read" leaves out the context that is only read again, often most of the tokens.
-- **Days, Models or Trend,** and a table of models you can sort by any column, as values or as shares.
+- **Days, Models or Trend,** where each bar is split into Claude, Codex, Gemini and local models, and a table of models you can sort by any column, as values or as shares.
 - **Local models:** what the same tokens would have cost from the maker, shown as money saved and never mixed with the cost.
 
 The cost is an estimate of what the API would charge, **not what you paid**. With a subscription you paid the subscription. OpenAI's record can lack cache writes, so the real figure may be somewhat higher.
 
 | Breakdown | Trend |
 |---|---|
-| ![A sorted table of models](pictures/breakdown.png) | ![Bars over a year, with one model marked](pictures/trend.png) |
+| ![A sorted table of models](pictures/breakdown.png) | ![Bars over a year, each split into Claude, Codex, Gemini and local models](pictures/trend.png) |
 
 ## Install
 
@@ -56,6 +56,7 @@ omarchy-shell jimenezcarrero.agents-usage toggle
 | C | customise the page |
 | 0 | reset the filters |
 | R | count again |
+| ? | help: all the keys, and what the words mean |
 | Esc | back |
 
 **Customise,** at the bottom of the page, chooses the sections and columns and their order.
