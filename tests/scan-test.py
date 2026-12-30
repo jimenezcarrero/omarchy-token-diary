@@ -9,7 +9,7 @@ scan = importlib.util.module_from_spec(importlib.util.spec_from_loader("scan", l
 
 def ten(n): return [n] + [0] * 9
 def one(tokens, prompts=1, model="m", **more): return {"models": {model: ten(tokens)} if tokens else {}, "prompts": prompts, **more}
-def merged(old, counted={}, **sessions): return scan.merge({"d1": old}, {"days": {"d1": sessions}, "counted": counted}).get("d1", {})
+def merged(old, known=(), **sessions): return scan.merge({"d1": old}, {"days": {"d1": sessions}, "known": known}).get("d1", {})
 def total(sessions): return sum(map(scan.tokens_in, sessions.values()))
 
 assert total(merged(dict(a=one(100)), a=one(150))) == 150                                      # a session grows
@@ -19,10 +19,10 @@ assert merged(dict(a=one(100, 1, "codex")), a=one(100, 1, "real")) == {"a": one(
 assert merged(dict(a=one(100, 5)), a=one(150, 1)) == {"a": one(150, 5)}                        # prompts never shrink
 assert merged(dict(a=one(100, 1)), a=one(0, 3)) == {"a": one(100, 3)}
 assert merged(dict(a=one(100, quiet=True)), a=one(150)) == merged(dict(a=one(100)), a=one(150, quiet=True)) == {"a": one(150)}
-assert scan.merge({"d0": {"a": one(1)}}, {"days": {}, "counted": {}}) == {"d0": {"a": one(1)}}   # a day all gone
+assert scan.merge({"d0": {"a": one(1)}}, {"days": {}, "known": []}) == {"d0": {"a": one(1)}}   # a day all gone
 # Prompts without their session count until it is found.
 assert merged(dict(a=one(0, 3, typed=True)), a=one(0, 2, typed=True)) == {"a": one(0, 3, typed=True)}
-assert merged(dict(a=one(0, 3, typed=True), b=one(5)), {"d1": {}}) == {"b": one(5)}
+assert merged(dict(a=one(0, 3, typed=True), b=one(5)), ["d1"]) == {"b": one(5)}
 
 # What Claude Code's days were counted from can't go missing: a new count would lose what its deleted sessions had.
 scan.STATE.joinpath("claude.json").write_text(json.dumps({"version": 2, "complete": True, "at": 0, "zones": [[0, ""]], "days": {}, "counted": {"2026-12-10": {"a": one(1)}}}))
@@ -81,9 +81,9 @@ wrong = [held({**fine, "models": {"m": t}}) for t in ([1] * 8, [-1] + [0] * 9, [
 wrong += [held({**fine, "prompts": True}), held({"prompts": 1}), held({**fine, "quiet": 1}), held(fine, "20261210"), held(fine, zones=[]), held(fine, zones=[["0", ""]]), held(fine, at=None), held(fine, days=[]), held(fine).replace("[1, 1", "[1e400, 1"), "[]", "{"]
 assert not refused("codex.json", lambda: scan.saved_history("codex"), held(fine)) and all(refused("codex.json", lambda: scan.saved_history("codex"), text) for text in wrong)
 reply = ["m", "2026-12-10", 1, 1, 1, 5, 5, 1.5, "x", False, ["a"]]
-def kept(**more): return json.dumps({"version": 2, "replies": {"r": reply}, "prompts": {"p": ["2026-12-10", None, ["a"]]}, "totals": {"t": ["s", "a", "2026-12-10", None, {"m": [1, 0, 0, 0]}]}, **more})
+def kept(**more): return json.dumps({"version": 2, "replies": {"r": reply}, "prompts": {"p": ["2026-12-10", None, ["a"]]}, "totals": {"t": ["s", "a", "2026-12-10", None, {"m": [1, 0, 0, 0]}, ""]}, **more})
 wrong = [kept(replies={"r": reply[:i] + [bad] + reply[i + 1:]}) for i, bad in ((0, 1), (1, "x"), (2, -1), (3, 1.5), (6, 6), (7, "now"), (8, None), (9, 0), (10, "oops"), (10, []))]
-wrong += [kept(replies=[]), kept(replies={"r": []}), kept(prompts={"p": ["2026-12-10", None, "a"]}), kept(totals={"t": ["s", "a", "2026-12-10", None, {"m": [1]}]}), kept().replace("1.5", "NaN"), kept().replace("1.5", "1e999")]
+wrong += [kept(replies=[]), kept(replies={"r": []}), kept(prompts={"p": ["2026-12-10", None, "a"]}), kept(totals={"t": ["s", "a", "2026-12-10", None, {"m": [1]}, ""]}), kept().replace("1.5", "NaN"), kept().replace("1.5", "1e999")]
 assert not refused("replies.json", scan.saved_replies, kept()) and [text for text in wrong if not refused("replies.json", scan.saved_replies, text)] == []
 
 price = {"input": 1, "output": 10, "read": 0.1, "write": 2, "long": {"input": 2, "output": 15, "read": 0.2, "write": 4}}

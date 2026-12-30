@@ -113,6 +113,18 @@ def tests():
   sent_to(""); assert rows(count(h)) == expected; claude(h, "a", [reply("a", "2", (5, 0, 0, 0))], "a"); expected.insert(0, (DAY, "claude", OPUS, 5, 0, 0, 0)); assert rows(count(h)) == expected
   sent_to("https://api.kimi.com/coding"); claude(h, "a", [reply("a", "3", (7, 0, 0, 0))], "a"); assert rows(count(h)) == expected; sent_to(""); assert rows(count(h)) == expected
 
+  # The running total goes on over such a change: only what is new in it goes with the new provider.
+  h = home(); total = lambda models, at: [running("a", 0, at)[0], {**running("a", 0, at)[1], "modelUsage": {model: {"inputTokens": n} for model, n in models.items()}}]
+  claude(h, "a", one + total({OPUS: 1500}, DAY + "T11:00:00Z")); count(h); sent_to("http://localhost:8080")
+  claude(h, "a", [named(reply("a", "2", (30, 0, 0, 0), DAY + "T12:00:00Z"), "my-model")] + total({OPUS: 1500, "my-model": 40}, DAY + "T12:00:01Z"), "a"); expected = [(DAY, "claude", OPUS, 1500, 0, 0, 0), (DAY, "local", "my-model", 40, 0, 0, 0)]
+  assert rows(count(h)) == expected; sent_to(""); assert rows(count(h)) == expected
+
+  # A prompt that a local model answered is only its own, though Claude Code's history has it too.
+  h = home(); claude(h, "a", [one[0], named(one[1], "my-model")]); sent_to("http://localhost:8080"); lines(h / ".claude/history.jsonl", [{"timestamp": 1796896800000, "sessionId": "a", "display": "hello"}])
+  page = count(h); assert (prompts(page), sessions(page), [a["id"] for a in page["agents"]]) == (1, 1, ["local"])
+  # Without any session its history has the prompt.
+  shutil.rmtree(h / ".claude/projects"); (h / "state/replies.json").unlink(); (h / "state/local.json").unlink(); (h / "state/claude.json").unlink(); page = count(h); assert (prompts(page), [a["id"] for a in page["agents"]]) == (1, ["claude"])
+
   # Whichever of a session and its branch is seen first, both were in use on the day of what they share.
   later = reply("b", "2", (30, 0, 0, 0), "2026-12-11T10:00:00Z")
   for shared, first in ((one[:1], "a"), (one[:1], "b"), (one[1:], "a"), (one[1:], "b")):

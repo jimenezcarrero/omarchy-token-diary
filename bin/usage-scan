@@ -134,7 +134,7 @@ def scan_agent(agent, saved):
   # Where Claude Code's requests go now, which decides whose they are. It is kept too, in front of the model's name, so
   # another provider tomorrow doesn't take over today's.
   via, owner_of, usage_of = [""], collectors.claude_code_owner, collectors.claude_code_usage
-  def sent(model): return f"{via[0]}\0{model or ''}" if via[0] else model
+  def sent(model, to): return f"{to}\0{model or ''}" if to else model
   def on_owner(model, base_url=""):
     there, mark, name = str(model).partition("\0")
     if not mark: return owner_of(model, "" if via[0] else base_url)
@@ -161,18 +161,18 @@ def scan_agent(agent, saved):
     def held(sessions, session):
       if short(session) not in sessions: sessions.append(short(session))
     for id, model, day, *four, session, message, side, moment in every("records"):
-      had = kept["replies"].setdefault(short(id), [sent(model), day or collectors.today(), -1, -1, 0, 0, 0, moment, message and short(message), side, []])
+      had = kept["replies"].setdefault(short(id), [sent(model, via[0]), day or collectors.today(), -1, -1, 0, 0, 0, moment, message and short(message), side, []])
       there, mark, _ = had[0].rpartition("\0")
       if four[1] >= had[3]: had[0], had[2:7] = there + mark + model, [*map(int, four), getattr(four[3], "brief", 0)]
       if moment is not None: had[7] = moment if had[7] is None else min(moment, had[7])
       held(had[10], session)
     for id, day, session, model in every("prompts"):
       had = kept["prompts"].setdefault(short(id), [day or collectors.today(), None, []])
-      if model is not None and had[1] is None: had[1] = sent(model)
+      if model is not None and had[1] is None: had[1] = sent(model, via[0])
       held(had[2], session)
     for command in commands: kept["prompts"].pop(command, None)
     for start, session, day, moment, models in every("costs"):
-      kept["totals"].setdefault(short(json.dumps([start, session, moment, models])), [short(start), short(session), day or collectors.today(), moment, {sent(model): four for model, four in models.items()}])
+      kept["totals"].setdefault(short(json.dumps([start, session, moment, models])), [short(start), short(session), day or collectors.today(), moment, models, via[0]])
     return {"kept": from_kept()}, ["kept"], complete
   collectors._claude_code_read_transcripts = on_read_all
 
@@ -189,23 +189,26 @@ def scan_agent(agent, saved):
       # Of equal records the collector takes the last.
       records += [[id, one[0], one[1], *one[2:5], write, Kept(session), one[8], one[9], one[7]] for session in reversed(one[10])]
     totals = []
-    for start, session, *rest in kept["totals"].values():
+    for start, session, day, moment, models, to in kept["totals"].values():
       session = Kept(session)
       session.total = True
-      totals.append([start, session, *rest])
+      totals.append([start, session, f"{day}\0{to}", moment, models])
     # And of equal prompts the first.
     return {"records": records, "prompts": [[id, day, Kept(session), model] for id, (day, model, sessions) in kept["prompts"].items() for session in sessions], "costs": totals}
 
   # A running total also holds the replies of every session it passed through, copies included. The collector only knows
-  # one session of each reply, so each total gets those of its own sessions.
+  # one session of each reply, so each total gets those of its own sessions. It goes on counting when the requests go
+  # elsewhere, so only what is new in it, found by the models' own names, belongs to where they went.
   beyond = collectors._claude_code_unrecorded
   def on_beyond(current, order, replies, earliest):
     starts, out = {}, []
     for total in (total for path in order for total in current[path]["costs"]): starts.setdefault(total[0], []).append(total)
     for totals in starts.values():
       sessions = {total[1] for total in totals}
-      own = [[*reply[:7], totals[0][1], *reply[8:]] for reply in replies if not sessions.isdisjoint(kept["replies"][reply[0]][10])]
-      out += beyond({"kept": {"costs": totals}}, ["kept"], own, earliest)
+      own = [[reply[0], reply[1].rpartition("\0")[2], *reply[2:7], totals[0][1], *reply[8:]] for reply in replies if not sessions.isdisjoint(kept["replies"][reply[0]][10])]
+      for day, session, model, four in beyond({"kept": {"costs": totals}}, ["kept"], own, earliest):
+        day, _, to = day.partition("\0")
+        out.append((day, session, sent(model, to), four))
     return out
   collectors._claude_code_unrecorded = on_beyond
 
@@ -302,10 +305,12 @@ def scan_agent(agent, saved):
   if "stats" not in found:
     raise SystemExit(f"{agent}: the collector no longer scans the way this expects")
 
+  # The days Claude Code's sessions are known of, whoever's they are.
+  known = {one[1] for one in kept["replies"].values()} | {one[0] for one in kept["prompts"].values()}
   if agent == "claude":
-    prompt_only_days(collectors, module, {*days, *counted}, lambda day, session: seen(day, session, 1).update(typed=True))
+    prompt_only_days(collectors, module, {*days, *known}, lambda day, session: seen(day, session, 1).update(typed=True))
   lifetime = found["stats"].get("modelUsage") or {}
-  print(json.dumps({"agent": agent, "complete": bool(found["complete"]), "lifetime": lifetime, "kept": kept if agent == "claude" else None,
+  print(json.dumps({"agent": agent, "complete": bool(found["complete"]), "lifetime": lifetime, "kept": kept if agent == "claude" else None, "known": sorted(known),
     "counted": dict(sorted(counted.items())), "days": dict(sorted(days.items()))}))
 
 
@@ -406,7 +411,7 @@ def merge(saved, scan):
       sessions[key] = {**found, "models": max(found, had, key=tokens_in)["models"], "prompts": max(found["prompts"], had["prompts"])}
       if not had.get("quiet"): sessions[key].pop("quiet", None)
   # Prompts whose session was gone, until it is found after all.
-  for day in scan["counted"]: days[day] = {key: one for key, one in days.get(day, {}).items() if not one.get("typed")}
+  for day in scan["known"]: days[day] = {key: one for key, one in days.get(day, {}).items() if not one.get("typed")}
   return {day: sessions for day, sessions in days.items() if sessions}
 
 
@@ -441,8 +446,8 @@ def saved_replies():
     day, model, sessions = one
     return is_day(day) and (model is None or text(model)) and type(sessions) is list and bool(sessions) and text(*sessions)
   def total(one):
-    start, session, day, at, models = one
-    return text(start, session) and is_day(day) and moment(at) and all(len(four) == 4 and all(map(count, four)) for four in models.values())
+    start, session, day, at, models, to = one
+    return text(start, session, to) and is_day(day) and moment(at) and all(len(four) == 4 and all(map(count, four)) for four in models.values())
   value = checked(path, lambda value: all(all(map(good, value[name].values())) for name, good in (("replies", reply), ("prompts", prompt), ("totals", total))))
   return {name: value[name] for name in KEPT}
 
