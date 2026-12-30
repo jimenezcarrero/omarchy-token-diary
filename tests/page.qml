@@ -20,6 +20,7 @@ ShellRoot {
     foreground: Color.foreground; barForeground: Color.foreground; background: Color.background; urgent: Color.urgent
     fontFamily: Style.font.family; barSize: 30
     _requestPopout: function(owner) { if (api.activePopout && api.activePopout !== owner) api.activePopout.closeForPopoutSwitch(); api.activePopout = owner }
+    _switchPanelFrom: function() { root.switched++; return true }
     _releasePopout: function(owner) { if (api.activePopout === owner) api.activePopout = null }
   }
   PanelWindow {
@@ -67,6 +68,8 @@ ShellRoot {
   // The filled days of the calendar for choosing dates, and the mouse area of one of its days.
   function picked() { return seen("usagePickDay").filter(function(s) { return s.inside }).map(function(s) { return s.day }).sort() }
   function square(day) { return Array.from(seen("usagePickDay").filter(function(s) { return s.day === day })[0].children).filter(function(c) { return c.hoverEnabled })[0] }
+  // How often Tab went on to the bar's next panel.
+  property int switched: 0
   property var kept
   property string old
   property var empty
@@ -142,8 +145,8 @@ ShellRoot {
     function() { root.page.view = "trend"; root.page.range = "30"; root.press(["d"]) },
     function() { check("D opens the calendar on today, with the days shown now", root.seen("usagePicker").length === 1 && root.page.pickAt === root.page.page.today && root.picked().length === 30)
       shoot("pick-first", function() { root.press(["-k", "Prior", "-k", "Up", "-k", "Left", "-k", "Left", "-k", "Return"]) }) },
-    function() { root.kept = Model.addDays(Model.addMonths(root.page.page.today, -1), -9); check("the first day, without a new period yet", root.page.pickFrom === root.kept && root.page.range === "30"); root.press(["-k", "Down", "-k", "Down", "-k", "Up"]) },
-    function() { check("the days up to the cursor are filled", root.picked().length === 8 && root.picked()[0] === root.kept && root.seen("usagePickNote")[0].text.indexOf("8 days") > 0); shoot("pick-last", function() { root.press(["-k", "Escape"]) }) },
+    function() { root.kept = Model.addDays(Model.addMonths(root.page.page.today, -1), -9); check("the first day, without a new period yet", root.page.pickFrom === root.kept && root.page.range === "30"); root.press(["-k", "Tab", "-k", "Down", "-k", "Down", "-k", "Up"]) },
+    function() { check("Tab stays in the calendar", root.switched === 0); check("the days up to the cursor are filled", root.picked().length === 8 && root.picked()[0] === root.kept && root.seen("usagePickNote")[0].text.indexOf("8 days") > 0); shoot("pick-last", function() { root.press(["-k", "Escape"]) }) },
     function() { check("Esc leaves the period as it was", !root.page.picking && root.page.range === "30" && root.page.opened); root.page.togglePicker(); root.page.pickTo(Model.addDays(root.kept, 7)); root.press(["-k", "Return", "-k", "t", "-k", "0", "-k", "Up", "-k", "Return"]) },
     function() { check("chosen backwards, and other keys do nothing", root.page.range === root.kept + "/" + Model.addDays(root.kept, 7) && !root.page.picking)
       var c = root.page.cells; check("Trend draws exactly those days", c.length === 8 && c[0].day === root.kept && c[7].to === Model.addDays(root.kept, 7)); check("and the totals are theirs", root.page.firstDay === c[0].day && root.page.lastDay === c[7].to)
@@ -157,6 +160,15 @@ ShellRoot {
     function() { root.square(root.old.slice(0, 7) + "-03").clicked(null); root.square(root.old.slice(0, 7) + "-17").clicked(null); check("two clicks", root.page.range === root.old.slice(0, 7) + "-03/" + root.old.slice(0, 7) + "-17") },
     function() { root.page.togglePicker(); for (var i = 0; i < 20; i++) find(root.page.content, "usageEarlier").clicked() },
     function() { var days = root.seen("usagePickDay").filter(function(s) { return s.open }).map(function(s) { return s.day }).sort(); check("no day before the year the page has", days[0] === root.page.pickStart); shoot("pick-year-ago", function() { root.page.reset() }) },
+    // The oldest day: the calendar opens on its month, not on two before it that can't be chosen, and goes on from there.
+    function() { root.page.useRange(root.page.pickStart + "/" + root.page.pickStart); root.page.togglePicker() },
+    function() { root.old = root.page.pickStart.slice(0, 7) + "-01"; check("opens on the oldest month", root.page.pickMonth === root.old); check("and marks its one day", root.picked().join() === root.page.pickStart)
+      find(root.page.content, "usageLater").clicked(); check("a month on from there", root.page.pickMonth === Model.addMonths(root.old, 1)); find(root.page.content, "usageEarlier").clicked(); check("and back", root.page.pickMonth === root.old) },
+    // A count after midnight, with a first day chosen that is no longer in the year.
+    function() { root.page.pickTo(root.page.pickStart); root.page.pickDay(); root.page.pickTo(Model.addDays(root.page.pickStart, 3)); root.old = root.page.range; root.empty = root.page.page
+      var now = {}; for (var k in root.empty) now[k] = root.empty[k]; now.today = Model.addDays(now.today, 1); root.page.page = now; root.press(["-k", "Return"]) },
+    function() { check("a new day closes the calendar and chooses nothing", !root.page.picking && root.page.range === root.old); root.page.page = root.empty; root.page.reset(); root.page.togglePicker() },
+    function() { check("nothing filled for the whole year", root.page.picking && root.picked().length === 0); root.page.reset() },
     function() { check("reset closes it", !root.page.picking && root.page.range === "365") },
     function() { check("the end", true); Qt.quit() }
   ]
@@ -255,7 +267,7 @@ ShellRoot {
       shoot("help", function() { root.press(["g"]) })
     },
     function() { check("other keys do nothing behind the help", root.page.helping && root.page.view === "trend"); root.press(["-k", "Tab"]) },
-    function() { check("nor does Tab", root.page.helping && root.page.opened); root.press(["-k", "Escape"]) },
+    function() { check("nor does Tab", root.page.helping && root.page.opened && root.switched === 0); root.press(["-k", "Escape"]) },
     function() { check("Esc closes the help only", !root.page.helping && root.page.opened && root.seen("usageTrendBar").length > 20); root.find(root.page.content, "usageHelp").clicked() },
     function() { check("the button opens it too", root.page.helping); root.press(["?"]) },
     function() { check("and ? closes it", !root.page.helping && root.page.opened); root.page.toggleModel("claude/claude-opus-5-5") },

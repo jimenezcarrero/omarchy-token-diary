@@ -41,6 +41,9 @@ Panel {
   property string pickFrom: ""
   property string pickMonth: ""
   readonly property string pickStart: page ? Model.rangeStart(page.today, "365") : ""
+  // A count after midnight moves the days that can be chosen.
+  readonly property string today: page ? page.today : ""
+  onTodayChanged: picking = false
   // A chosen day or month, which replaces the range.
   property string from: ""
   property string to: ""
@@ -183,8 +186,8 @@ Panel {
   // Puts the calendar's cursor on a day, and turns its months no more than it takes to show it.
   function pickTo(day) {
     pickAt = day < pickStart ? pickStart : day > page.today ? page.today : day
-    var month = pickAt.slice(0, 7) + "-01"
-    if (pickMonth === "" || month > Model.addMonths(pickMonth, 2)) pickMonth = Model.addMonths(month, -2)
+    var month = pickAt.slice(0, 7) + "-01", oldest = pickStart.slice(0, 7) + "-01"
+    if (pickMonth === "" || month > Model.addMonths(pickMonth, 2)) pickMonth = [Model.addMonths(month, -2), oldest].sort()[1]
     else if (month < pickMonth) pickMonth = month
   }
   // Turns it by a month, and the cursor stays in sight.
@@ -565,7 +568,7 @@ Panel {
       }
       onActivateRequested: function(modifiers) { if (root.helping) return; else if (root.picking) root.pickDay(); else if (root.customising) { if (root.line !== "") root.change(root.line, 0) } else if (root.cursor >= 0) { if (modifiers & Qt.ShiftModifier) root.chooseAround(true); else root.pick(root.cursor) } }
       onCloseRequested: if (root.helping) root.helping = false; else if (root.picking) root.picking = false; else if (root.customising) root.toggleList(); else if (root.from !== "" || root.cursor >= 0) root.clear(); else if (root.custom) root.useRange(root.preset); else if (root.model !== "") root.model = ""; else root.back()
-      onTabRequested: function(direction) { if (root.menu && !root.helping) root.menu.switchPanel(direction) }
+      onTabRequested: function(direction) { if (root.menu && !root.helping && !root.picking) root.menu.switchPanel(direction) }
       onTextKey: function(text, modifiers) {
         if (text === "?") root.helping = !root.helping
         else if (root.helping) return
@@ -704,6 +707,8 @@ Panel {
             spacing: Style.space(8)
             readonly property real cell: Math.floor((width - 2 * Style.space(24)) / 21)
             readonly property real between: (width - 21 * cell) / 2
+            // The days from the first to the cursor. Without a first the ones shown now, unless that is the whole year.
+            readonly property var chosen: root.pickFrom !== "" ? [root.pickFrom, root.pickAt].sort() : root.firstDay === root.pickStart && root.lastDay === root.today ? ["", ""] : [root.firstDay, root.lastDay]
             Item {
               width: parent.width
               height: Style.space(24)
@@ -751,10 +756,8 @@ Panel {
                       required property string modelData
                       readonly property string day: modelData
                       readonly property bool open: day !== "" && day >= root.pickStart && day <= root.page.today
-                      // The days from the first to the cursor. Without a first the ones shown now, unless that is all of them.
-                      readonly property var chosen: root.pickFrom === "" ? (root.firstDay === root.pickStart ? ["", ""] : [root.firstDay, root.lastDay]) : [root.pickFrom, root.pickAt].sort()
-                      readonly property bool inside: open && day >= chosen[0] && day <= chosen[1]
-                      readonly property bool edge: open && (root.pickFrom === "" ? day === chosen[0] || day === chosen[1] : day === root.pickFrom)
+                      readonly property bool inside: open && day >= picker.chosen[0] && day <= picker.chosen[1]
+                      readonly property bool edge: open && (root.pickFrom === "" ? day === picker.chosen[0] || day === picker.chosen[1] : day === root.pickFrom)
                       width: picker.cell
                       height: Style.space(26)
                       Rectangle { anchors { fill: parent; topMargin: 1; bottomMargin: 1 }
@@ -789,7 +792,7 @@ Panel {
               text: {
                 if (!root.picking) return ""
                 if (root.pickFrom === "") return strings.t("pick.first").arg(root.longDay(root.pickAt))
-                var days = [root.pickFrom, root.pickAt].sort(), n = Model.daysIn(days[0], days[1])
+                var days = picker.chosen, n = Model.daysIn(days[0], days[1])
                 return strings.t("pick.last").arg(root.period(days[0], days[1])).arg(n === 1 ? strings.t("pick.day") : strings.t("pick.days").arg(n))
               }
             }
