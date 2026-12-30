@@ -2,14 +2,12 @@
 # Runs Omarchy's installed shell with this plugin in a hidden session and takes pictures. The disk is
 # read-only, there is no network, the message buses are private and the home folder is thrown away, so nothing
 # reaches the desktop in use. Usage: real-shell.sh <out-dir> [theme]
-set -eu
+set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); out=$(realpath -m "$1"); theme=${2:-}
-work=$(mktemp -d "${TMPDIR:-/tmp}/usage-real.XXXX"); home=$work/home; mkdir -p "$out" "$home/.config/omarchy/plugins" "$home/.local/state/omarchy/agents"
+work=$(mktemp -d "${TMPDIR:-/tmp}/usage-real.XXXX"); home=$work/home; mkdir -p "$out" "$home/.config/omarchy/plugins"; rm -f "$out"/[1-8]*.png; trap 'rm -rf -- "$work"' EXIT
 p="$home/.config/omarchy/plugins/jimenezcarrero.agents-usage"; mkdir -p "$p"; cp -r "$here"/{bin,i18n,*.qml,*.js,*.json} "$p/"
 python3 "$here/tests/sample.py" "$home/.local/state/agents-usage"
-cp -rL ~/.local/state/omarchy/current "$home/.local/state/omarchy/"
-cp -r ~/.local/state/omarchy/agents/usage "$home/.local/state/omarchy/agents/"
-if [[ -n $theme ]]; then rm -f "$home/.local/state/omarchy/current/theme/shell.toml"; cp /usr/share/omarchy/themes/"$theme"/*.toml "$home/.local/state/omarchy/current/theme/"; fi
+python3 "$here/tests/home.py" "$home" "$theme"
 echo '{"version":1,"bar":{"layout":{"left":[],"center":[{"id":"omarchy.clock"}],"right":[{"id":"jimenezcarrero.agents-usage"}]}},"plugins":[]}' >"$home/.config/omarchy/shell.json"
 cat >"$work/inner.sh" <<'I'
 #!/bin/bash
@@ -35,7 +33,7 @@ wtype -k Escape; sleep 0.3; wtype -k Escape; sleep 0.3; wtype -k Escape; sleep 0
 for name in ${THEMES:-}; do
   timeout 5 qs ipc -n -p $cfg call -- shell applyTheme "$(base64 -w0 "/usr/share/omarchy/themes/$name/colors.toml")" "" >/dev/null; sleep 1.2; grim "$OUT/theme-$name.png"
 done
-kill $shell
+kill $shell; exit 0
 I
 chmod +x "$work/inner.sh"
 cd "${OMARCHY_REPO:?a checkout of omacom/omarchy, for its hidden session}"
@@ -43,3 +41,6 @@ env -u USAGE_STATE HOME="$home" XDG_STATE_HOME= XDG_CONFIG_HOME= XDG_CACHE_HOME=
   timeout 80 ./test/headless timeout 60 bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp --bind "$work" "$work" --bind "$out" "$out" --ro-bind "$home/.local/state/omarchy/agents/usage" "$home/.local/state/omarchy/agents/usage" --tmpfs /run/dbus --unshare-net --unshare-pid --die-with-parent \
   dbus-run-session -- "$work/inner.sh" 2>&1 | tail -20
 grep -E "WARN|ERROR" "$out/shell.log" | grep -iE "usage|Model.js|Entry" | sort | uniq -c | head -20 || true
+for shot in 1-menu 2-hover 3-one-day 4-after-esc 4b-keys 5-back-in-menu 7-models-keys 7b-down 8-model-and-day 8b-pagedown 6-closed; do [[ -s $out/$shot.png ]] || { echo "FAIL: no picture $shot"; exit 1; }; done
+! grep -E "TypeError|ReferenceError|not a type" "$out/shell.log" || exit 1
+echo ok

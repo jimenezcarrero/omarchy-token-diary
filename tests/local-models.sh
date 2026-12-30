@@ -1,16 +1,14 @@
 #!/bin/bash
 # The local models in the original menu and in this one, side by side in a hidden session. omarchy-models and the
 # launcher and notification commands are stand-ins that only write down how they were called. Isolated like
-# real-shell.sh. Needs a local text model set up in Omarchy. Usage: local-models.sh <out-dir>
+# real-shell.sh. Usage: local-models.sh <out-dir>
 set -eu
-here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); out=$(realpath -m "$1"); mkdir -p "$out"; bad=0
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); out=$(realpath -m "$1"); mkdir -p "$out"; bad=0; all=$(mktemp -d "${TMPDIR:-/tmp}/usage-local.XXXX"); trap 'rm -rf -- "$all"' EXIT
 one() {
-  local id=$1 work home; work=$(mktemp -d "${TMPDIR:-/tmp}/usage-local.XXXX"); home=$work/home; rm -f "$out/$id".*
-  mkdir -p "$home/.config/omarchy/plugins" "$home/.local/state/omarchy/agents" "$work/bin"
+  local id=$1 work home; work=$all/$id; home=$work/home; rm -f "$out/$id".*
+  mkdir -p "$home/.config/omarchy/plugins" "$work/bin"
   p="$home/.config/omarchy/plugins/jimenezcarrero.agents-usage"; mkdir -p "$p"; cp -r "$here"/{bin,i18n,*.qml,*.js,*.json} "$p/"; python3 "$here/tests/sample.py" "$home/.local/state/agents-usage"
-  cp -rL ~/.local/state/omarchy/current "$home/.local/state/omarchy/"
-  cp -r ~/.local/state/omarchy/agents/usage ~/.local/state/omarchy/agents/local-models.json "$home/.local/state/omarchy/agents/"
-  mkdir "$home/.local/state/omarchy/agent-local"; cp ~/.local/state/omarchy/agent-local/{status,list,network}.json "$home/.local/state/omarchy/agent-local/"
+  python3 "$here/tests/home.py" "$home"
   for name in omarchy-models omarchy-models-launchers omarchy-notification-send; do printf '#!/bin/bash\necho "%s $*" >>"$OUT/$ID.calls"\n' $name >"$work/bin/$name"; done; chmod +x "$work"/bin/*
   echo '{"version":1,"bar":{"layout":{"left":[],"center":[{"id":"omarchy.clock"}],"right":[{"id":"'$id'"}]}},"plugins":[]}' >"$home/.config/omarchy/shell.json"
   cat >"$work/inner.sh" <<'I'
