@@ -1,64 +1,162 @@
 {
- "_": "US dollars per million tokens, standard price, read from the makers' own pages. Edit by hand. 'long' prices apply to a whole request above long_over prompt tokens. Claude cache writes use the 1-hour price (Haiku 5.5: 5-minute), as Claude Code does. OpenAI cache writes use the 30-minute price, where recorded.",
- "read_on": "2026-12-27",
- "eur_per_usd": null,
- "eur_read_on": null,
+ "read_on": "2026-12-30",
+ "_": "US dollars per million tokens, standard price, read from the makers' own pages. Edit by hand. 'long' prices apply to a whole request above long_over prompt tokens. For Claude, 'write' is the 1-hour price and 'write5' the 5-minute one, used where the record says a write is kept 5 minutes. OpenAI cache writes use the 30-minute price, where recorded.",
  "sources": {
   "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing",
   "openai": "https://developers.openai.com/api/docs/pricing.md",
   "google": "https://aistudio.google.com/docs/pricing",
-  "alibaba": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b",
   "thinkingmachines": "https://thinkingmachines.ai/tinker/pricing/"
  },
+ "eur_per_usd": null,
+ "eur_read_on": null,
  "models": {
   "claude-fable-5-2": {
    "input": 8,
    "read": 0.2,
    "output": 40,
-   "write": 16
+   "write": 16,
+   "write5": 10
   },
   "claude-opus-5-6": {
    "input": 4,
    "read": 0.2,
    "output": 20,
-   "write": 8
+   "write": 8,
+   "write5": 5
   },
   "claude-opus-5-5": {
    "input": 4,
    "read": 0.2,
    "output": 20,
-   "write": 8
+   "write": 8,
+   "write5": 5
   },
   "claude-opus-5": {
    "input": 5,
    "read": 0.5,
    "output": 25,
-   "write": 10
+   "write": 10,
+   "write5": 6.25
   },
   "claude-sonnet-5-6": {
    "input": 2,
    "read": 0.1,
    "output": 10,
-   "write": 4
+   "write": 4,
+   "write5": 2.5
   },
   "claude-haiku-5-5": {
    "input": 0.1,
    "read": 0.01,
    "output": 0.5,
+   "write": 0.2,
+   "write5": 0.125,
    "long_over": 100000,
    "long": {
     "input": 0.5,
     "read": 0.05,
     "output": 2.5,
-    "write": 0.625
-   },
-   "write": 0.125
+    "write": 1,
+    "write5": 0.625
+   }
   },
   "claude-haiku-4-5": {
    "input": 1,
    "read": 0.1,
    "output": 5,
-   "write": 2
+   "write": 2,
+   "write5": 1.25
+  },
+  "claude-fable-5-1": {
+   "input": 10,
+   "read": 0.25,
+   "output": 50,
+   "write": 20,
+   "write5": 12.5
+  },
+  "claude-fable-5": {
+   "input": 10,
+   "read": 1,
+   "output": 50,
+   "write": 20,
+   "write5": 12.5
+  },
+  "claude-opus-4-8": {
+   "input": 5,
+   "read": 0.5,
+   "output": 25,
+   "write": 10,
+   "write5": 6.25
+  },
+  "claude-opus-4-7": {
+   "input": 5,
+   "read": 0.5,
+   "output": 25,
+   "write": 10,
+   "write5": 6.25
+  },
+  "claude-opus-4-6": {
+   "input": 5,
+   "read": 0.5,
+   "output": 25,
+   "write": 10,
+   "write5": 6.25
+  },
+  "claude-opus-4-5": {
+   "input": 5,
+   "read": 0.5,
+   "output": 25,
+   "write": 10,
+   "write5": 6.25
+  },
+  "claude-opus-4-1": {
+   "input": 15,
+   "read": 1.5,
+   "output": 75,
+   "write": 30,
+   "write5": 18.75
+  },
+  "claude-opus-4": {
+   "input": 15,
+   "read": 1.5,
+   "output": 75,
+   "write": 30,
+   "write5": 18.75
+  },
+  "claude-sonnet-5-5": {
+   "input": 2,
+   "read": 0.1,
+   "output": 10,
+   "write": 4,
+   "write5": 2.5
+  },
+  "claude-sonnet-5": {
+   "input": 2,
+   "read": 0.2,
+   "output": 10,
+   "write": 4,
+   "write5": 2.5
+  },
+  "claude-sonnet-4-6": {
+   "input": 3,
+   "read": 0.3,
+   "output": 15,
+   "write": 6,
+   "write5": 3.75
+  },
+  "claude-sonnet-4-5": {
+   "input": 3,
+   "read": 0.3,
+   "output": 15,
+   "write": 6,
+   "write5": 3.75
+  },
+  "claude-sonnet-4": {
+   "input": 3,
+   "read": 0.3,
+   "output": 15,
+   "write": 6,
+   "write5": 3.75
   },
   "gpt-6.3-astra": {
    "input": 8,
@@ -68,7 +166,8 @@
    "long": {
     "input": 16,
     "read": 0.8,
-    "output": 60
+    "output": 60,
+    "write": 20
    },
    "write": 10
   },
@@ -80,7 +179,8 @@
    "long": {
     "input": 16,
     "read": 0.8,
-    "output": 60
+    "output": 60,
+    "write": 20
    },
    "write": 10
   },
@@ -92,7 +192,8 @@
    "long": {
     "input": 4,
     "read": 0.2,
-    "output": 15
+    "output": 15,
+    "write": 5
    },
    "write": 2.5
   },
@@ -104,7 +205,8 @@
    "long": {
     "input": 4,
     "read": 0.2,
-    "output": 15
+    "output": 15,
+    "write": 5
    },
    "write": 2.5
   },
@@ -116,7 +218,8 @@
    "long": {
     "input": 2,
     "read": 0.1,
-    "output": 7.5
+    "output": 7.5,
+    "write": 2.5
    },
    "write": 1.25
   },
@@ -128,7 +231,8 @@
    "long": {
     "input": 20,
     "read": 2,
-    "output": 75
+    "output": 75,
+    "write": 25
    },
    "write": 12.5
   },
@@ -156,16 +260,6 @@
     "write": 0.25
    }
   },
-  "gemini-4-hydrogen": {
-   "input": 1.5,
-   "read": 0.075,
-   "output": 7.5
-  },
-  "gemini-helium": {
-   "input": 1.5,
-   "read": 0.075,
-   "output": 7.5
-  },
   "gpt-6-sol": {
    "input": 2,
    "read": 0.2,
@@ -178,10 +272,182 @@
     "output": 15,
     "write": 5
    }
+  },
+  "gpt-5.6-sol": {
+   "input": 5,
+   "read": 0.5,
+   "output": 30,
+   "write": 6.25,
+   "long_over": 272000,
+   "long": {
+    "input": 10,
+    "read": 1,
+    "output": 45,
+    "write": 12.5
+   }
+  },
+  "gpt-5.6-terra": {
+   "input": 2,
+   "read": 0.2,
+   "output": 12,
+   "write": 2.5,
+   "long_over": 272000,
+   "long": {
+    "input": 4,
+    "read": 0.4,
+    "output": 18,
+    "write": 5
+   }
+  },
+  "gpt-5.6-luna": {
+   "input": 0.2,
+   "read": 0.02,
+   "output": 1.2,
+   "write": 0.25,
+   "long_over": 272000,
+   "long": {
+    "input": 0.4,
+    "read": 0.04,
+    "output": 1.8,
+    "write": 0.5
+   }
+  },
+  "gpt-5.4": {
+   "input": 2.5,
+   "read": 0.25,
+   "output": 15,
+   "long_over": 272000,
+   "long": {
+    "input": 5,
+    "read": 0.5,
+    "output": 22.5
+   }
+  },
+  "gpt-5.4-mini": {
+   "input": 0.75,
+   "read": 0.075,
+   "output": 4.5
+  },
+  "gpt-5.4-nano": {
+   "input": 0.2,
+   "read": 0.02,
+   "output": 1.25
+  },
+  "gpt-5.3-codex": {
+   "input": 1.75,
+   "read": 0.175,
+   "output": 14
+  },
+  "gpt-5.2": {
+   "input": 1.75,
+   "read": 0.175,
+   "output": 14
+  },
+  "gpt-5.2-codex": {
+   "input": 1.75,
+   "read": 0.175,
+   "output": 14
+  },
+  "gpt-5.1": {
+   "input": 1.25,
+   "read": 0.125,
+   "output": 10
+  },
+  "gpt-5.1-codex": {
+   "input": 1.25,
+   "read": 0.125,
+   "output": 10
+  },
+  "gpt-5.1-codex-max": {
+   "input": 1.25,
+   "read": 0.125,
+   "output": 10
+  },
+  "gpt-5.1-codex-mini": {
+   "input": 0.25,
+   "read": 0.025,
+   "output": 2
+  },
+  "gpt-5": {
+   "input": 1.25,
+   "read": 0.125,
+   "output": 10
+  },
+  "gpt-5-codex": {
+   "input": 1.25,
+   "read": 0.125,
+   "output": 10
+  },
+  "gpt-5-mini": {
+   "input": 0.25,
+   "read": 0.025,
+   "output": 2
+  },
+  "gemini-4-hydrogen": {
+   "input": 1.5,
+   "read": 0.075,
+   "output": 7.5
+  },
+  "gemini-helium": {
+   "input": 1.5,
+   "read": 0.075,
+   "output": 7.5
+  },
+  "gemini-4-carbon": {
+   "input": 4,
+   "read": 0.2,
+   "output": 20
+  },
+  "gemini-4-neon": {
+   "input": 3,
+   "read": 0.15,
+   "output": 15
+  },
+  "gemini-3.8-flash": {
+   "input": 0.75,
+   "read": 0.075,
+   "output": 3.75
+  },
+  "gemini-3.6-flash": {
+   "input": 0.75,
+   "read": 0.075,
+   "output": 3.75
+  },
+  "gemini-3.5-flash-lite": {
+   "input": 0.3,
+   "read": 0.03,
+   "output": 2.5
+  },
+  "gemini-3.1-flash-lite": {
+   "input": 0.25,
+   "read": 0.025,
+   "output": 1.5
+  },
+  "gemini-3.1-pro": {
+   "input": 2,
+   "read": 0.2,
+   "output": 12,
+   "long_over": 200000,
+   "long": {
+    "input": 4,
+    "read": 0.4,
+    "output": 18
+   }
+  },
+  "gemini-3.1-pro-preview": {
+   "input": 2,
+   "read": 0.2,
+   "output": 12,
+   "long_over": 200000,
+   "long": {
+    "input": 4,
+    "read": 0.4,
+    "output": 18
+   }
   }
  },
+ "_local": "What the same tokens would have cost from the maker's API. 'as' names the model priced; exact=false when the local one is a fine-tune of it.",
  "local": {
-  "_": "What the same tokens would have cost from the maker's API. 'as' names the model priced; exact=false when the local one is a fine-tune of it.",
   "inkling-2-mini-llamacpp": {
    "as": "Inkling 2 Mini",
    "exact": true,
