@@ -24,22 +24,22 @@ for (const today of ["2026-03-01", "2026-12-27", "2028-02-29"]) {
 }
 same([M.money(1146.4), M.money(12.345), M.money(0.0039), M.money(100, 0.85), M.percent(0, 5), M.percent(1, 5000), M.monthEnd("2028-02-01")], ["$1,146", "$12.35", "$0.0039", "€85.00", "0%", "<0.1%", "2028-02-29"])
 // A row per model, newest first and none left out; days up to a month, three days up to three, then two weeks.
-let g = M.modelGrid(page, "", "tokens", "30", "")
+let g = M.modelGrid(page, "", "tokens", "30", "", "")
 same([g.rows.map(x => x.name), g.columns.length, g.cells.length], [["new", "small", "big"], 30, 90])
 same(g.cells.filter(c => c.value).map(c => [c.day.slice(5), g.rows[c.row].name, c.value, c.level]), [["02-27", "big", 100, 3], ["02-28", "small", 10, 1], ["03-01", "new", 3, 0]])
-g = M.modelGrid(page, "", "tokens", "90", "")
+g = M.modelGrid(page, "", "tokens", "90", "", "")
 same([g.columns.length, g.columns[29]], [30, { day: "2026-02-27", to: "2026-03-01" }])
 // A year is squares of two weeks from a Monday, the months before the first record included; only the range, so it adds up to the totals.
-g = M.modelGrid({ ...page, rows: [...page.rows, [year, "claude", "big", [0, 0, 0, 0], null, [0, 0, 0, 0]]] }, "", "cost", "365", "")
-for (const c of [g.columns, M.modelGrid(page, "", "cost", "365", "").columns]) {
+g = M.modelGrid({ ...page, rows: [...page.rows, [year, "claude", "big", [0, 0, 0, 0], null, [0, 0, 0, 0]]] }, "", "cost", "365", "", "")
+for (const c of [g.columns, M.modelGrid(page, "", "cost", "365", "", "").columns]) {
   assert(c.length >= 27 && c.length <= 28 && c[0].day === year && c[c.length - 1].to === page.today)
   assert(c.slice(1).every((x, i) => new Date(x.day + "T00:00:00Z").getUTCDay() === 1 && Date.parse(x.day) - Date.parse(c[i].to) === 86400000) && c.slice(1, -1).every(x => Date.parse(x.to) - Date.parse(x.day) === 13 * 86400000))
 }
 same(g.cells.filter(c => c.day > year && !["idle", "none"].includes(c.state)).map(c => [g.rows[c.row].name, c.state]).sort(), [["big", "used"], ["new", "other"], ["small", "other"]])
-same(M.modelGrid(page, "", "tokens", "7", "2026-02-10").columns[0].day, "2026-02-10")   // a day chosen before the range stays in view
-assert(M.modelGrid(page, "", "tokens", "7", "2025-05-05").columns.length < 46)   // long ago: weeks, not a hundred slivers
+same(M.modelGrid(page, "", "tokens", "7", "2026-02-10", "2026-02-10").columns[0].day, "2026-02-10")   // a day chosen before the range stays in view
+assert(M.modelGrid(page, "", "tokens", "7", "2025-05-05", "2025-05-05").columns.length < 46)   // long ago: weeks, not a hundred slivers
 const many = { ...page, rows: Array.from({ length: 14 }, (_, i) => ["2026-03-01", "codex", "m" + i, [100 - i, 0, 0, 0], null]) }
-same(M.modelGrid(many, "", "tokens", "today", "").rows.length, 14)
+same(M.modelGrid(many, "", "tokens", "today", "", "").rows.length, 14)
 // Against the days before: only where the record reaches back that far.
 const two = { ...page, activity: [], rows: [["2026-02-15", "codex", "x", [50, 0, 0, 0], null], ["2026-02-20", "codex", "x", [40, 0, 0, 0], null], ["2026-02-28", "codex", "x", [60, 0, 0, 0], null]] }
 same([M.change(two, all, "7", "tokens"), M.change(two, all, "30", "tokens"), M.change(two, all, "today", "tokens")], [0.5, null, null])
@@ -57,7 +57,7 @@ assert.strictEqual(JSON.stringify(list), kept)
 same(M.summary({ ...page, rows: [["2025-12-01", "claude", "big", [1, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], ...page.rows] }, all, "2026-02-27", page.today, "tokens").models.map(m => [m.name, m.since]).sort(), [["big", "2025-12-01"], ["new", "2026-03-01"], ["small", "2026-02-28"]])
 // A model that only a day before the range has is put in its place, not after the rest.
 const old = { today: "2026-12-28", models: {}, activity: [], rows: [["2026-09-05", "claude", "old", four(1), [1, 0, 0, 0]], ["2026-12-20", "local", "small", four(5), [0.1, 0, 0, 0]], ["2026-12-21", "claude", "big", four(5), [3, 0, 0, 0]]] }
-same(M.modelGrid(old, "", "tokens", "30", "2026-09-05", "cost", false).rows.map(r => r.name), ["big", "old", "small"])
+same(M.modelGrid(old, "", "tokens", "30", "2026-09-05", "2026-09-05", "cost", false).rows.map(r => r.name), ["big", "old", "small"])
 // As `same`, but NaN and undefined are not taken for null.
 const exact = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a, (k, v) => v === undefined || Number.isNaN(v) ? String(v) : v)), b)
 // Shares and bars: money spent and money saved are never compared, and no price is no share.
@@ -85,13 +85,24 @@ for (const [ink, back] of [["4c4f69", "eff1f5"], ["575279", "faf4ed"], ["dcd7ba"
 }
 // A chosen local model's savings show among the models too, in shades of their own; without it they are left out.
 const mix = { today: "2026-12-30", models: {}, activity: [], rows: [["2026-12-29", "local", "s", [9, 0, 0, 0], [0.5, 0, 0, 0], [0, 0, 0, 0]], ["2026-12-30", "local", "s", [9, 0, 0, 0], [1, 0, 0, 0], [0, 0, 0, 0]], ["2026-12-30", "claude", "c", [9, 0, 0, 0], [800, 0, 0, 0], [0, 0, 0, 0]]] }
-const shown = model => { const g = M.modelGrid(mix, "", "cost", "7", "", "name", true, model); return g.cells.filter(c => g.rows[c.row].local && c.state !== "idle" && c.state !== "none").map(c => [c.state, c.value, c.level > 0]) }
+const shown = model => { const g = M.modelGrid(mix, "", "cost", "7", "", "", "name", true, model); return g.cells.filter(c => g.rows[c.row].local && c.state !== "idle" && c.state !== "none").map(c => [c.state, c.value, c.level > 0]) }
 exact([shown("local/s"), shown("claude/c")], [[["used", 0.5, false], ["used", 1, true]], [["other", 0, false], ["other", 0, false]]])
 exact([M.few(["a", "b", "c", "d"]), M.few(["a", "b", "c", "d", "e"])], [["a, b, c, d", 0], ["a, b, c", 2]])
 exact([7, 999, 2692, 1234567].map(M.count), ["7", "999", "2,692", "1,234,567"])
 // Trend: the whole of the agent, the chosen model's part of it, and why a column is empty.
-const bar = (scope, metric, range, from) => M.trend(page, scope, metric, range, from || "").cells
+const bar = (scope, metric, range, from) => M.trend(page, scope, metric, range, from || "", from || "").cells
 const told = (cells) => cells.filter(c => c.state !== "idle" && c.state !== "none").map(c => [c.day.slice(5), c.value, c.part, c.state])
+// Two chosen days as the period: only its own days in the columns, whatever was done after it, and compared with as many before.
+const feb = "2026-02-19/2026-02-27", around = M.trend(page, all, "tokens", feb, "", "")
+exact([around.columns.length, around.columns[0].day, around.columns[8].to, told(around.cells)], [9, "2026-02-19", "2026-02-27", [["02-20", 0, 0, "prompts"], ["02-27", 100, 0, "used"]]])
+exact(M.modelGrid(page, "", "tokens", feb, "", "").rows.map(r => r.name), ["big"])
+exact(M.modelGrid(page, "", "tokens", feb, "2026-03-01", "2026-03-01").rows.map(r => r.name), ["new", "small", "big"])   // a day chosen after it stays in view, and so do its models
+exact([M.trend(page, all, "tokens", feb, "2026-03-01", "2026-03-01").columns.slice(-1)[0].to, M.trend(page, all, "tokens", "2025-03-02/2026-02-27", "", "").columns.length < 29], ["2026-03-01", true])
+const pair = { today: "2026-03-01", models: {}, activity: [], rows: [["2026-02-01", "claude", "big", [10, 0, 0, 0], null], ["2026-02-05", "claude", "big", [30, 0, 0, 0], null], ["2026-03-01", "claude", "big", [900, 0, 0, 0], null]] }
+exact([M.change(pair, all, "2026-02-04/2026-02-06", "tokens"), M.change(pair, all, "2026-02-05/2026-02-05", "tokens")], [2, null])
+exact([M.addMonths("2026-01-31", 1), M.addMonths("2026-03-31", -1), M.addMonths("2025-12-15", 1), M.addMonths("2028-01-30", 1), M.addDays("2026-02-28", 1)], ["2026-02-28", "2026-02-28", "2026-01-15", "2028-02-29", "2026-03-01"])
+const feb26 = M.monthDays("2026-02-10"), mar26 = M.monthDays("2026-03-01")   // 1 Feb and 1 Mar 2026 are Sundays
+exact([feb26.length, feb26.indexOf("2026-02-01"), feb26.filter(Boolean).length, mar26.indexOf("2026-03-31"), mar26.filter(Boolean).length], [42, 6, 28, 36, 31])
 const big = { agent: "", model: "claude/big" }
 exact(told(bar(all, "tokens", "30")), [["02-20", 0, 0, "prompts"], ["02-27", 100, 0, "used"], ["02-28", 10, 0, "used"], ["03-01", 3, 0, "used"]])
 exact(told(bar(big, "tokens", "7")), [["02-27", 100, 100, "used"], ["02-28", 10, 0, "used"], ["03-01", 3, 0, "used"]])

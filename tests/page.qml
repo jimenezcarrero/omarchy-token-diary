@@ -64,6 +64,9 @@ ShellRoot {
     var since = {}; root.page.page.rows.forEach(function(r) { var id = r[1] + "/" + r[2]; if (!since[id] || r[0] < since[id]) since[id] = r[0] })
     var r = rows(); return r.length > 5 && r.every(function(id, i) { return !i || since[id] <= since[r[i - 1]] })
   }
+  // The filled days of the calendar for choosing dates, and the mouse area of one of its days.
+  function picked() { return seen("usagePickDay").filter(function(s) { return s.inside }).map(function(s) { return s.day }).sort() }
+  function square(day) { return Array.from(seen("usagePickDay").filter(function(s) { return s.day === day })[0].children).filter(function(c) { return c.hoverEnabled })[0] }
   property var kept
   property string old
   property var empty
@@ -122,7 +125,7 @@ ShellRoot {
   // The figures of one column, in the table or beside the squares; and one model's.
   function numbers(what) { return seen("usageNumber").filter(function(n) { return n.what === what }) }
   function number(id, what) { return numbers(what).filter(function(n) { return n.row === id })[0] || { text: "" } }
-  readonly property var steps: [
+  readonly property var opening: [
     function() {
       var c = Qt.createComponent("file://" + Quickshell.env("PLUGIN") + "/Entry.qml")
       if (c.status !== Component.Ready) { console.log("TEST FAIL " + c.errorString()); Qt.quit(); return }
@@ -132,7 +135,32 @@ ShellRoot {
       root.menu.open()
     },
     function() { var b = root.find(root.menu.hero, "usageButton"); check("button in the menu's own row", !!b && b.parent.children.length >= 3); b.clicked() },
-    function() { check("button opens the page and closes the menu", root.page.opened && !root.menu.opened); check("page has data", !!root.page.page && !root.page.failed) },
+    function() { check("button opens the page and closes the menu", root.page.opened && !root.menu.opened); check("page has data", !!root.page.page && !root.page.failed) }
+  ]
+  readonly property var dates: [
+    // Any first and last day, with real keys: the first a month and nine days ago, the last a week later.
+    function() { root.page.view = "trend"; root.page.range = "30"; root.press(["d"]) },
+    function() { check("D opens the calendar on today, with the days shown now", root.seen("usagePicker").length === 1 && root.page.pickAt === root.page.page.today && root.picked().length === 30)
+      shoot("pick-first", function() { root.press(["-k", "Prior", "-k", "Up", "-k", "Left", "-k", "Left", "-k", "Return"]) }) },
+    function() { root.kept = Model.addDays(Model.addMonths(root.page.page.today, -1), -9); check("the first day, without a new period yet", root.page.pickFrom === root.kept && root.page.range === "30"); root.press(["-k", "Down", "-k", "Down", "-k", "Up"]) },
+    function() { check("the days up to the cursor are filled", root.picked().length === 8 && root.picked()[0] === root.kept && root.seen("usagePickNote")[0].text.indexOf("8 days") > 0); shoot("pick-last", function() { root.press(["-k", "Escape"]) }) },
+    function() { check("Esc leaves the period as it was", !root.page.picking && root.page.range === "30" && root.page.opened); root.page.togglePicker(); root.page.pickTo(Model.addDays(root.kept, 7)); root.press(["-k", "Return", "-k", "t", "-k", "0", "-k", "Up", "-k", "Return"]) },
+    function() { check("chosen backwards, and other keys do nothing", root.page.range === root.kept + "/" + Model.addDays(root.kept, 7) && !root.page.picking)
+      var c = root.page.cells; check("Trend draws exactly those days", c.length === 8 && c[0].day === root.kept && c[7].to === Model.addDays(root.kept, 7)); check("and the totals are theirs", root.page.firstDay === c[0].day && root.page.lastDay === c[7].to)
+      shoot("pick-done", function() { root.page.view = "days"; root.page.pick(root.page.cells.length - 2) }) },
+    function() { check("a day outside it can still be chosen", root.page.from !== "" && root.page.from > root.page.range.split("/")[1]); root.page.view = "models" },
+    function() { check("and Models reaches it", root.page.grid.columns.slice(-1)[0].to >= root.page.from); root.press(["-k", "Escape"]) },
+    function() { check("Esc goes back to the chosen dates", root.page.from === "" && root.page.custom); root.press(["-k", "Escape"]) },
+    function() { check("and then to the period before them", root.page.range === "30"); root.page.view = "days"; find(root.page.content, "usagePick").clicked() },
+    // The mouse: a month back, then two days.
+    function() { root.old = root.page.pickMonth; find(root.page.content, "usageLater").clicked(); check("no month after this one", root.page.pickMonth === root.old); find(root.page.content, "usageEarlier").clicked(); check("a month back, and the cursor stays in sight", root.page.pickMonth === Model.addMonths(root.old, -1) && root.page.pickAt === Model.monthEnd(Model.addMonths(root.old, 1))) },
+    function() { root.square(root.old.slice(0, 7) + "-03").clicked(null); root.square(root.old.slice(0, 7) + "-17").clicked(null); check("two clicks", root.page.range === root.old.slice(0, 7) + "-03/" + root.old.slice(0, 7) + "-17") },
+    function() { root.page.togglePicker(); for (var i = 0; i < 20; i++) find(root.page.content, "usageEarlier").clicked() },
+    function() { var days = root.seen("usagePickDay").filter(function(s) { return s.open }).map(function(s) { return s.day }).sort(); check("no day before the year the page has", days[0] === root.page.pickStart); shoot("pick-year-ago", function() { root.page.reset() }) },
+    function() { check("reset closes it", !root.page.picking && root.page.range === "365") },
+    function() { check("the end", true); Qt.quit() }
+  ]
+  readonly property var views: [
     function() {
       var f = root.findAll(root.page.content, "usageFigure")
       check("seven figures in order", f.map(function(c) { return c.what }).join() === "tokens,cost,saved,prompts,sessions,days,streak")
@@ -223,7 +251,7 @@ ShellRoot {
     function() {
       var lines = root.seen("usageHelpLine"), last = lines[lines.length - 1]
       check("a real ? key opens the help alone", root.page.helping && root.seen("usageHelpPage").length === 1 && root.seen("usageTrendBar").length === 0)
-      check("help fits on one page, every line with words", lines.length === 27 && lines.every(function(l) { return l.height > 0 && root.texts(l).length === 2 && root.texts(l).every(function(t) { return t.length > 0 && t.indexOf("help.") !== 0 }) }) && last.mapToItem(root.seen("usageHelpPage")[0], 0, last.height).y <= Style.space(820))
+      check("help fits on one page, every line with words", lines.length === 28 && lines.every(function(l) { return l.height > 0 && root.texts(l).length === 2 && root.texts(l).every(function(t) { return t.length > 0 && t.indexOf("help.") !== 0 }) }) && last.mapToItem(root.seen("usageHelpPage")[0], 0, last.height).y <= Style.space(820))
       shoot("help", function() { root.press(["g"]) })
     },
     function() { check("other keys do nothing behind the help", root.page.helping && root.page.view === "trend"); root.press(["-k", "Tab"]) },
@@ -320,5 +348,7 @@ ShellRoot {
     function() { check("back opens the menu", root.menu.opened && !root.page.opened); root.menu.close(); root.menu.open() },
     function() { var n = 0; var row = root.find(root.menu.hero, "usageButton").parent; for (var i = 0; i < row.children.length; i++) if (row.children[i].objectName === "usageButton") n++; check("one button after reopening", n === 1); check("the end", true); Qt.quit() }
   ]
+  // CASE=dates is the calendar for choosing any first and last day, by itself.
+  readonly property var steps: opening.concat(Quickshell.env("CASE") === "dates" ? dates : views)
   Timer { interval: 900; repeat: true; running: true; onTriggered: if (root.page && root.page.opened && !root.page.page && root.waits > 0) root.waits--; else if (!root.then && root.step < root.steps.length) root.steps[root.step++]() }
 }

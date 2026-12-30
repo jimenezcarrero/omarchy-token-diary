@@ -31,6 +31,16 @@ Panel {
   // A filter, not a measure: leaves re-read context out of every token and cost figure, whichever measure is shown.
   property bool excludeReread: false
   property string range: "365"
+  // The last of the ranges with a button of its own, to go back to from chosen dates.
+  property string preset: "365"
+  readonly property bool custom: Model.isCustom(range)
+  // The calendar for choosing any first and last day: the day its cursor is on, the first day once that is
+  // chosen, and the first of the three months it shows.
+  property bool picking: false
+  property string pickAt: ""
+  property string pickFrom: ""
+  property string pickMonth: ""
+  readonly property string pickStart: page ? Model.rangeStart(page.today, "365") : ""
   // A chosen day or month, which replaces the range.
   property string from: ""
   property string to: ""
@@ -55,7 +65,7 @@ Panel {
   onExcludeRereadChanged: cursor = -1
   onAgentChanged: cursor = -1
   onCellsChanged: if (cursor >= cells.length) cursor = -1
-  onRangeChanged: cursor = -1
+  onRangeChanged: { cursor = -1; if (!Model.isCustom(range)) preset = range }
 
   // Customise: the page's sections and the table's columns in their order, each as [name, on].
   property var sections: Model.layout("").sections
@@ -65,9 +75,9 @@ Panel {
   property bool helping: false
   readonly property var helpLines: ({
     move: ["arrows", "enter", "month", "week", "scroll", "ends"],
-    filter: ["time", "agent", "model", "reread", "reset"],
+    filter: ["time", "dates", "agent", "model", "reread"],
     show: ["view", "measure", "breakdown", "share", "sort", "turn"],
-    page: ["customise", "count", "help", "back"],
+    page: ["customise", "reset", "count", "help", "back"],
     words: ["new", "output", "read", "write", "cost", "saved"]
   })
   // The line of its list that the keys are on.
@@ -89,9 +99,9 @@ Panel {
   readonly property var counted: page && excludeReread ? Model.withoutReread(page) : page
   readonly property var scope: ({ agent: agent, model: model })
   readonly property string firstDay: page ? (from || Model.rangeStart(page.today, range)) : ""
-  readonly property string lastDay: page ? (to || page.today) : ""
-  readonly property var grid: counted && byModel ? Model.modelGrid(counted, agent, metric, range, from, sortBy, ascending, model) : null
-  readonly property var bars: counted && view === "trend" ? Model.trend(counted, scope, metric, range, from) : null
+  readonly property string lastDay: page ? (to || Model.rangeEnd(page.today, range)) : ""
+  readonly property var grid: counted && byModel ? Model.modelGrid(counted, agent, metric, range, from, to, sortBy, ascending, model) : null
+  readonly property var bars: counted && view === "trend" ? Model.trend(counted, scope, metric, range, from, to) : null
   // Trend stacks the agents where it shows all of them, and not one model's part.
   readonly property var stacked: bars && agent === "" && model === "" ? Model.families(bars.cells) : []
   // Shades of one colour: a theme's other colours are too alike in most themes.
@@ -103,7 +113,7 @@ Panel {
   // The table's rows: the models of the chosen days, in the order of the whole range.
   readonly property var listed: {
     if (!totals) return []
-    var order = Model.order(counted, agent, range, from, sortBy, ascending)
+    var order = Model.order(counted, agent, range, from, to, sortBy, ascending)
     return totals.models.slice().sort(function(x, y) { return order.indexOf(x.id) - order.indexOf(y.id) })
   }
   // The column with bars: the one sorted by, or the measure's own when that has no figures or, beside the squares, no
@@ -161,7 +171,35 @@ Panel {
   function widths(list, figure) { return Model.sum(list.map(function(what) { return wide(what, figure) })) }
   function toggleModel(id) { model = model === id ? "" : id }
   function clear() { from = ""; to = ""; cursor = -1 }
-  function reset() { agent = ""; model = ""; range = "365"; clear(); excludeReread = false }
+  function useRange(next) { clear(); picking = false; range = next }
+  function togglePicker() {
+    if (picking || !page) { picking = false; return }
+    customising = false
+    pickFrom = ""
+    pickMonth = ""
+    pickTo(lastDay)
+    picking = true
+  }
+  // Puts the calendar's cursor on a day, and turns its months no more than it takes to show it.
+  function pickTo(day) {
+    pickAt = day < pickStart ? pickStart : day > page.today ? page.today : day
+    var month = pickAt.slice(0, 7) + "-01"
+    if (pickMonth === "" || month > Model.addMonths(pickMonth, 2)) pickMonth = Model.addMonths(month, -2)
+    else if (month < pickMonth) pickMonth = month
+  }
+  // Turns it by a month, and the cursor stays in sight.
+  function turnMonths(by) {
+    var next = Model.addMonths(pickMonth, by), last = Model.monthEnd(Model.addMonths(next, 2))
+    if (Model.monthEnd(next) < pickStart || last.slice(0, 7) > page.today.slice(0, 7)) return
+    pickMonth = next
+    pickTo(pickAt < next ? next : pickAt > last ? last : pickAt)
+  }
+  // The first day, and then the last one, in either order.
+  function pickDay() {
+    if (pickFrom === "") { pickFrom = pickAt; return }
+    useRange([pickFrom, pickAt].sort().join("/"))
+  }
+  function reset() { picking = false; agent = ""; model = ""; range = "365"; clear(); excludeReread = false }
   function arrange(next) {
     // A column that is turned off can't stay the one sorted by.
     if (Model.isOn(columns, sortBy) && !Model.isOn(next.columns, sortBy)) { sortBy = "first"; ascending = false }
@@ -181,7 +219,7 @@ Panel {
     next[kind] = by ? Model.moved(next[kind], what, by) : Model.toggled(next[kind], what)
     customise(next)
   }
-  function toggleList() { line = ""; customising = !customising }
+  function toggleList() { picking = false; line = ""; customising = !customising }
   function nextLine(dy) {
     var all = sections.concat(columns).map(function(one) { return one[0] }).concat(["defaults"])
     var next = all[line === "" ? 0 : Math.max(0, Math.min(all.length - 1, all.indexOf(line) + dy))]
@@ -238,6 +276,7 @@ Panel {
 
   onOpenedChanged: {
     helping = false
+    picking = false
     if (!opened) return
     // Again each time: the page of another screen can have changed it.
     choice.reload()
@@ -484,6 +523,7 @@ Panel {
       }
       Connections {
         target: root
+        function onPickingChanged() { if (root.picking) flick.contentY = 0 }
         function onHelpingChanged() {
           if (root.helping) { keys.leftAt = flick.contentY; flick.contentY = 0 }
           else Qt.callLater(keys.comeBack)
@@ -491,6 +531,7 @@ Panel {
       }
       onMoveRequested: function(dx, dy) {
         if (root.helping) { scrollTo(flick.contentY + dy * Style.space(60)); return }
+        if (root.picking) { root.pickTo(Model.addDays(root.pickAt, dx + dy * 7)); return }
         if (root.customising) {
           if (dy) root.nextLine(dy)
           else if (root.line !== "") root.change(root.line, dx)
@@ -512,17 +553,25 @@ Panel {
         else if (end > flick.contentY + flick.height) scrollTo(end - flick.height)
       }
       Keys.onPressed: function(event) {
+        if (root.picking && !root.helping) {
+          var day = { [Qt.Key_PageDown]: Model.addMonths(root.pickAt, 1), [Qt.Key_PageUp]: Model.addMonths(root.pickAt, -1), [Qt.Key_Home]: root.pickAt.slice(0, 7) + "-01", [Qt.Key_End]: Model.monthEnd(root.pickAt) }[event.key]
+          if (day !== undefined) { root.pickTo(day); event.accepted = true }
+          return
+        }
         var page = { [Qt.Key_PageDown]: flick.contentY + flick.height * 0.8, [Qt.Key_PageUp]: flick.contentY - flick.height * 0.8, [Qt.Key_Home]: 0, [Qt.Key_End]: flick.contentHeight }[event.key]
         if (page !== undefined) { scrollTo(page); event.accepted = true }
         // The key catcher takes X for delete, which this page doesn't have.
         else if (event.text === "x") keys.textKey("x", event.modifiers)
       }
-      onActivateRequested: function(modifiers) { if (root.helping) return; else if (root.customising) { if (root.line !== "") root.change(root.line, 0) } else if (root.cursor >= 0) { if (modifiers & Qt.ShiftModifier) root.chooseAround(true); else root.pick(root.cursor) } }
-      onCloseRequested: if (root.helping) root.helping = false; else if (root.customising) root.toggleList(); else if (root.from !== "" || root.cursor >= 0) root.clear(); else if (root.model !== "") root.model = ""; else root.back()
+      onActivateRequested: function(modifiers) { if (root.helping) return; else if (root.picking) root.pickDay(); else if (root.customising) { if (root.line !== "") root.change(root.line, 0) } else if (root.cursor >= 0) { if (modifiers & Qt.ShiftModifier) root.chooseAround(true); else root.pick(root.cursor) } }
+      onCloseRequested: if (root.helping) root.helping = false; else if (root.picking) root.picking = false; else if (root.customising) root.toggleList(); else if (root.from !== "" || root.cursor >= 0) root.clear(); else if (root.custom) root.useRange(root.preset); else if (root.model !== "") root.model = ""; else root.back()
       onTabRequested: function(direction) { if (root.menu && !root.helping) root.menu.switchPanel(direction) }
       onTextKey: function(text, modifiers) {
         if (text === "?") root.helping = !root.helping
         else if (root.helping) return
+        else if (text === "d") root.togglePicker()
+        // The other keys change what is behind the calendar.
+        else if (root.picking) return
         else if (text === "r") root.refresh()
         else if (text === "v") root.chosenMetric = root.after(root.measures, root.metric)
         else if (text === "x") root.excludeReread = !root.excludeReread
@@ -536,7 +585,7 @@ Panel {
           // The only title there is stays as it is.
           if (next && next !== root.sortBy) root.sortOn(next)
         }
-        else if (text === "t") { var range = root.after(["today", "7", "30", "90", "365"], root.range); root.clear(); root.range = range }
+        else if (text === "t") { root.useRange(root.after(["today", "7", "30", "90", "365"], root.range)) }
         else if (text === "w") root.chooseAround(false)
         else if (text === "c") root.toggleList()
         else if (text === "0") root.reset()
@@ -598,13 +647,13 @@ Panel {
                 Label {
                   objectName: "usageDates"
                   visible: !!root.page
-                  text: (root.firstDay === root.lastDay ? root.fullDay(root.firstDay) : root.fullDay(root.firstDay) + " – " + root.fullDay(root.lastDay)) + (root.from === "" ? "" : " ×")
-                  color: root.from !== "" && !daysMouse.containsMouse ? root.ink : root.dim
+                  text: (root.firstDay === root.lastDay ? root.fullDay(root.firstDay) : root.fullDay(root.firstDay) + " – " + root.fullDay(root.lastDay)) + (root.from === "" && !root.custom ? "" : " ×")
+                  color: (root.from !== "" || root.custom) && !daysMouse.containsMouse ? root.ink : root.dim
                   font.pixelSize: Style.font.caption
                   font.bold: true
                   font.capitalization: Font.AllUppercase
                   font.letterSpacing: Style.space(1)
-                  MouseArea { id: daysMouse; anchors.fill: parent; enabled: root.from !== ""; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.clear() }
+                  MouseArea { id: daysMouse; anchors.fill: parent; enabled: root.from !== "" || root.custom; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (root.from !== "") root.clear(); else root.useRange(root.preset) }
                 }
               }
             }
@@ -620,8 +669,17 @@ Panel {
                   text: strings.t("range." + modelData)
                   fontSize: Style.font.bodySmall
                   selected: root.from === "" && root.range === modelData
-                  onClicked: { root.clear(); root.range = modelData }
+                  onClicked: root.useRange(modelData)
                 }
+              }
+              Button {
+                objectName: "usagePick"
+                anchors.verticalCenter: parent.verticalCenter
+                iconText: "󰃭"
+                iconSize: Style.font.body
+                selected: root.picking || (root.from === "" && root.custom)
+                tooltipText: strings.t("pick")
+                onClicked: root.togglePicker()
               }
               Item { width: Style.space(2); height: 1 }
               Act {
@@ -635,6 +693,107 @@ Panel {
               Act { objectName: "usageCustomise"; iconText: "󰘮"; selected: root.customising; tooltipText: strings.t("customise"); onClicked: root.toggleList() }
               Act { objectName: "usageHelp"; text: "?"; tooltipText: strings.t("help"); onClicked: root.helping = true }
             }
+          }
+
+          // ---- Any first and last day: three months, a click or Enter on each of the two
+          Column {
+            id: picker
+            objectName: "usagePicker"
+            visible: root.picking
+            width: parent.width
+            spacing: Style.space(8)
+            readonly property real cell: Math.floor((width - 2 * Style.space(24)) / 21)
+            readonly property real between: (width - 21 * cell) / 2
+            Item {
+              width: parent.width
+              height: Style.space(24)
+              Repeater {
+                model: root.picking ? [0, 1, 2] : []
+                Label {
+                  required property int modelData
+                  readonly property string month: Model.addMonths(root.pickMonth, modelData)
+                  x: modelData * (picker.cell * 7 + picker.between)
+                  width: picker.cell * 7
+                  anchors.verticalCenter: parent.verticalCenter
+                  horizontalAlignment: Text.AlignHCenter
+                  text: new Date(month + "T12:00:00").toLocaleDateString(Qt.locale(Commons.I18n.formatLocale), "MMMM yyyy")
+                  font.bold: true
+                }
+              }
+              Act { objectName: "usageEarlier"; height: parent.height; text: "‹"; tooltipText: strings.t("pick.earlier"); onClicked: root.turnMonths(-1) }
+              Act { objectName: "usageLater"; anchors.right: parent.right; height: parent.height; text: "›"; tooltipText: strings.t("pick.later"); onClicked: root.turnMonths(1) }
+            }
+            Row {
+              spacing: picker.between
+              Repeater {
+                model: root.picking ? [0, 1, 2] : []
+                Grid {
+                  id: month
+                  required property int modelData
+                  columns: 7
+                  Repeater {
+                    model: 7
+                    Label {
+                      required property int index
+                      width: picker.cell
+                      height: Style.space(20)
+                      horizontalAlignment: Text.AlignHCenter
+                      text: Qt.locale(Commons.I18n.formatLocale).dayName((index + 1) % 7, Locale.ShortFormat)
+                      color: root.dim
+                      font.pixelSize: Style.font.caption
+                    }
+                  }
+                  Repeater {
+                    model: Model.monthDays(Model.addMonths(root.pickMonth, month.modelData))
+                    Item {
+                      id: square
+                      objectName: "usagePickDay"
+                      required property string modelData
+                      readonly property string day: modelData
+                      readonly property bool open: day !== "" && day >= root.pickStart && day <= root.page.today
+                      // The days from the first to the cursor. Without a first the ones shown now, unless that is all of them.
+                      readonly property var chosen: root.pickFrom === "" ? (root.firstDay === root.pickStart ? ["", ""] : [root.firstDay, root.lastDay]) : [root.pickFrom, root.pickAt].sort()
+                      readonly property bool inside: open && day >= chosen[0] && day <= chosen[1]
+                      readonly property bool edge: open && (root.pickFrom === "" ? day === chosen[0] || day === chosen[1] : day === root.pickFrom)
+                      width: picker.cell
+                      height: Style.space(26)
+                      Rectangle { anchors { fill: parent; topMargin: 1; bottomMargin: 1 }
+                        visible: square.inside; color: Util.alpha(root.plot, 0.22) }
+                      Rectangle { anchors { fill: parent; margins: 1 }
+                        visible: square.edge; color: root.plot; radius: Style.cornerRadius }
+                      Rectangle { anchors { fill: parent; margins: 1 }
+                        visible: square.open && square.day === root.pickAt; color: "transparent"; border.width: 2; border.color: root.ink; radius: Style.cornerRadius }
+                      Label {
+                        anchors.centerIn: parent
+                        text: square.day === "" ? "" : Number(square.day.slice(8))
+                        color: square.edge ? Commons.Color.popups.background : square.open ? root.ink : root.dim
+                        opacity: square.open ? 1 : 0.4
+                      }
+                      MouseArea {
+                        anchors.fill: parent
+                        enabled: square.open
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        // Moved, not only under the mouse: turning the months leaves the cursor to the keys.
+                        onPositionChanged: root.pickTo(square.day)
+                        onClicked: { root.pickTo(square.day); root.pickDay() }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            Label {
+              objectName: "usagePickNote"
+              color: root.dim
+              text: {
+                if (!root.picking) return ""
+                if (root.pickFrom === "") return strings.t("pick.first").arg(root.longDay(root.pickAt))
+                var days = [root.pickFrom, root.pickAt].sort(), n = Model.daysIn(days[0], days[1])
+                return strings.t("pick.last").arg(root.period(days[0], days[1])).arg(n === 1 ? strings.t("pick.day") : strings.t("pick.days").arg(n))
+              }
+            }
+            Rectangle { width: parent.width; height: 1; color: Util.alpha(root.ink, 0.12) }
           }
 
           // ---- Whose, and the filter that changes every figure
@@ -709,7 +868,7 @@ Panel {
                 if (change === null) return ""
                 var size = change >= 1 ? "×" + (change + 1).toFixed(change < 9 ? 1 : 0) : (change < 0 ? "−" : "+") + Math.round(Math.abs(change) * 100) + "%"
                 // With only local models the money compared is what they saved.
-                return strings.t("tile.change").arg(strings.t("tile." + (root.metric === "cost" && root.localOnly ? "saved" : root.metric))).arg(size).arg(root.range)
+                return strings.t("tile.change").arg(strings.t("tile." + (root.metric === "cost" && root.localOnly ? "saved" : root.metric))).arg(size).arg(Model.daysIn(root.firstDay, root.lastDay))
               }
               Row {
                 id: tiles

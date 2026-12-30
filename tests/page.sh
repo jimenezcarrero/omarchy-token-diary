@@ -1,5 +1,6 @@
 #!/bin/bash
 # Runs page.qml, or other steps, in a hidden session. Usage: page.sh <out-dir> [steps.qml]
+# CASE=dates runs the part of page.qml that chooses dates in the calendar.
 # STATE=<dir> uses that history and keeps what the page saves in it. THEME=<name> is one of Omarchy's themes.
 set -eu
 steps=$(realpath "${2:-$(dirname -- "${BASH_SOURCE[0]}")/page.qml}")

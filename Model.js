@@ -16,8 +16,27 @@ function calendarStart(today) {
   return start - ((new Date(start).getUTCDay() + 6) % 7) * DAY
 }
 
+// A range is "today", a number of days up to today, or two chosen days: "2026-11-03/2026-12-17".
+function isCustom(range) { return range.indexOf("/") > 0 }
 function rangeStart(today, range) {
+  if (isCustom(range)) return range.split("/")[0]
   return range === "today" ? today : iso(utc(today) - ((Number(range) || 365) - 1) * DAY)
+}
+function rangeEnd(today, range) { return isCustom(range) ? range.split("/")[1] : today }
+function daysIn(from, to) { return (utc(to) - utc(from)) / DAY + 1 }
+function addDays(day, n) { return iso(utc(day) + n * DAY) }
+// The same day of another month, or that month's last day where it is shorter.
+function addMonths(day, n) {
+  var first = new Date(utc(day.slice(0, 7) + "-01"))
+  first.setUTCMonth(first.getUTCMonth() + n)
+  var month = iso(first.getTime()).slice(0, 7)
+  return [month + day.slice(7), monthEnd(month + "-01")].sort()[0]
+}
+// A month's days in weeks from Monday, with "" for the squares before and after them. Always six weeks.
+function monthDays(day) {
+  var first = utc(day.slice(0, 7) + "-01"), lead = (new Date(first).getUTCDay() + 6) % 7, last = Number(monthEnd(day).slice(8)), out = []
+  for (var i = 0; i < 42; i++) out.push(i >= lead && i < lead + last ? iso(first + (i - lead) * DAY) : "")
+  return out
 }
 
 function inScope(row, scope) {
@@ -151,22 +170,23 @@ function sorted(models, by, ascending) {
 }
 
 // The models' ids in the page's order: by their figures over the whole range, so choosing days moves none. Those
-// that only a day chosen before the range has are put among them.
-function order(page, agent, range, from, by, ascending) {
-  var scope = { agent: agent, model: "" }, start = rangeStart(page.today, range)
-  function since(first) { return summary(page, scope, first, page.today, "tokens").models }
-  var models = since(start), ids = models.map(function(m) { return m.id })
-  if (from && from < start) models = models.concat(since(from).filter(function(m) { return ids.indexOf(m.id) < 0 }))
+// that only a day chosen outside the range has are put among them.
+function order(page, agent, range, from, to, by, ascending) {
+  var scope = { agent: agent, model: "" }, start = rangeStart(page.today, range), end = rangeEnd(page.today, range)
+  function during(first, last) { return summary(page, scope, first, last, "tokens").models }
+  var models = during(start, end), ids = models.map(function(m) { return m.id })
+  if (from && (from < start || to > end)) models = models.concat(during(from < start ? from : start, to > end ? to : end).filter(function(m) { return ids.indexOf(m.id) < 0 }))
   return sorted(models, by, ascending).map(function(m) { return m.id })
 }
 
 // Columns that fit: a day each up to a month, three days up to three months, then weeks from Monday, and two weeks
-// for the whole year. They cover the range, and a chosen day before it.
-function spans(page, range, from) {
-  var start = rangeStart(page.today, range)
+// for the whole year. They cover the range, and a chosen day outside it.
+function spans(page, range, from, to) {
+  var start = rangeStart(page.today, range), last = rangeEnd(page.today, range)
   if (from && from < start) start = from
-  var end = utc(page.today), span = (end - utc(start)) / DAY + 1, columns = [], columnOf = {}
-  var every = range === "365" ? 14 : span > 93 ? 7 : span > 31 ? 3 : 1, weekly = every >= 7
+  if (from && to > last) last = to
+  var end = utc(last), span = daysIn(start, last), columns = [], columnOf = {}
+  var every = range === "365" || (isCustom(range) && span > 183) ? 14 : span > 93 ? 7 : span > 31 ? 3 : 1, weekly = every >= 7
   // Days before the first Monday, which get a shorter column of their own.
   var odd = weekly ? (8 - new Date(utc(start)).getUTCDay()) % 7 : 0
   for (var t = utc(start), n = 0; t <= end; t += DAY, n++) {
@@ -174,17 +194,17 @@ function spans(page, range, from) {
     columns[columns.length - 1].to = iso(t)
     columnOf[iso(t)] = columns.length - 1
   }
-  return { start: start, columns: columns, columnOf: columnOf, weekly: weekly }
+  return { start: start, end: last, columns: columns, columnOf: columnOf, weekly: weekly }
 }
 
 // One row per model, the newest first unless told otherwise, and a square for each column of `spans`. By cost, what
 // local models saved shows only with nothing else, or with one of them as the chosen `model`, in shades of its own.
-function modelGrid(page, agent, metric, range, from, by, ascending, model) {
-  var span = spans(page, range, from), columns = span.columns, columnOf = span.columnOf, first = page.today
+function modelGrid(page, agent, metric, range, from, to, by, ascending, model) {
+  var span = spans(page, range, from, to), columns = span.columns, columnOf = span.columnOf, first = page.today
   page.rows.forEach(function(row) { if (row[0] < first) first = row[0] })
   var scope = { agent: agent, model: "" }, localOnly = isLocalOnly(page, { agent: agent, model: model || "" }), byId = {}
-  summary(page, scope, span.start, page.today, metric).models.forEach(function(m) { byId[m.id] = m })
-  var rows = order(page, agent, range, from, by || "first", !!ascending).map(function(id) { var m = byId[id]; return { id: id, name: m.name, local: m.local, since: m.since } })
+  summary(page, scope, span.start, span.end, metric).models.forEach(function(m) { byId[m.id] = m })
+  var rows = order(page, agent, range, from, to, by || "first", !!ascending).map(function(id) { var m = byId[id]; return { id: id, name: m.name, local: m.local, since: m.since } })
   var rowOf = {}, cells = []
   rows.forEach(function(row, n) { rowOf[row.id] = n })
   columns.forEach(function(column) { rows.forEach(function(row, n) { cells.push({ day: column.day, to: column.to, row: n, value: 0, state: column.to < first ? "none" : "idle", level: 0 }) }) })
@@ -199,8 +219,8 @@ function modelGrid(page, agent, metric, range, from, by, ascending, model) {
 
 // One bar per column: `value` is everything of the agent, whatever the model, and `part` what the chosen model has
 // of it, null when it was used but has no price. `by` is what each agent has of it, for the stack. States as in `calendar`.
-function trend(page, scope, metric, range, from) {
-  var span = spans(page, range, from), first = "", agent = scope.agent
+function trend(page, scope, metric, range, from, to) {
+  var span = spans(page, range, from, to), first = "", agent = scope.agent
   // Savings and money spent never add up: a local model is a part of what was saved.
   if (metric === "cost" && !agent && isLocalOnly(page, scope)) agent = "local"
   var found = span.columns.map(function() { return { value: 0, part: 0, by: {}, rows: false, prompts: false, used: false, priced: false } })
@@ -249,12 +269,12 @@ function families(cells) {
 // How the range compares with the same number of days before it: 0.25 is a quarter more. Null where that would
 // mislead: the agent's record starts later, or either period has days with no tokens left or no price.
 function change(page, scope, range, metric) {
-  var days = Number(range), start = rangeStart(page.today, range), localOnly = isLocalOnly(page, scope)
-  if (!days) return null
+  var start = rangeStart(page.today, range), end = rangeEnd(page.today, range), days = daysIn(start, end), localOnly = isLocalOnly(page, scope)
+  if (days < 2) return null
   var earlier = iso(utc(start) - days * DAY), agent = scope.agent || scope.model.split("/")[0]
   var now = 0, before = 0, first = "", missing = false, counted = {}
   function seen(row) {
-    if (row[0] > page.today || (agent && row[1] !== agent)) return false
+    if (row[0] > end || (agent && row[1] !== agent)) return false
     if (first === "" || row[0] < first) first = row[0]
     return row[0] >= earlier
   }
