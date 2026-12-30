@@ -145,7 +145,7 @@ ShellRoot {
       var now = root.page.totals, was = root.whole
       check("X leaves re-read out", root.page.excludeReread === true && now.tokens[2] === 0 && now.cost[2] === 0 && was.tokens[2] > 0 && now.tokens[1] === was.tokens[1])
       check("the squares too", root.sum(root.page.cells.map(function(c) { return c.value })) === root.sum(now.tokens))
-      check("the legend's re-read is a dash", root.findAll(root.page.content, "").some(function(i) { return i.children.length === 2 && i.children[0].text === "Re-read" && i.children[1].text === "–" }))
+      check("the legend's re-read is a dash", root.findAll(root.page.content, "").some(function(i) { return i.children.length === 2 && i.children[0].children.length > 0 && i.children[0].children[0].text === "Re-read" && i.children[1].text === "–" }))
       check("and the table's", root.titles().indexOf("kind2") > 0 && root.numbers("kind2").length > 5 && root.numbers("kind2").every(function(n) { return n.text === "–" }))
       shoot("without-reread", function() { root.page.range = "7"; root.page.view = "models" })
     },
@@ -222,7 +222,7 @@ ShellRoot {
     function() {
       var lines = root.seen("usageHelpLine"), last = lines[lines.length - 1]
       check("a real ? key opens the help alone", root.page.helping && root.seen("usageHelpPage").length === 1 && root.seen("usageTrendBar").length === 0)
-      check("help fits on one page, every line with words", lines.length === 25 && lines.every(function(l) { return l.height > 0 && root.texts(l).length === 2 && root.texts(l).every(function(t) { return t.length > 0 && t.indexOf("help.") !== 0 }) }) && last.mapToItem(root.seen("usageHelpPage")[0], 0, last.height).y <= Style.space(820))
+      check("help fits on one page, every line with words", lines.length === 27 && lines.every(function(l) { return l.height > 0 && root.texts(l).length === 2 && root.texts(l).every(function(t) { return t.length > 0 && t.indexOf("help.") !== 0 }) }) && last.mapToItem(root.seen("usageHelpPage")[0], 0, last.height).y <= Style.space(820))
       shoot("help", function() { root.press(["g"]) })
     },
     function() { check("other keys do nothing behind the help", root.page.helping && root.page.view === "trend"); root.press(["-k", "Tab"]) },
@@ -295,6 +295,23 @@ ShellRoot {
       var o = root.seen("usageTrendBar").map(function(b) { return b.opacity }); check("other bars outside the choice are paler", Math.min.apply(null, o) < 1 && Math.max.apply(null, o) === 1 && root.seen("usageTrendChosen").length === 0); root.page.agent = ""
       root.page.clear(); root.page.range = "365"; root.page.view = "days"
     },
+    // The days: a bar for each week, whose agent a model is, and the keys for a week and a month.
+    function() {
+      var w = root.seen("usageWeek"), most = Math.max.apply(null, w.map(function(b) { return b.modelData.value }))
+      check("a bar for each week, as high as its part of the busiest", w.length === 53 && most > 0 && w.every(function(b) { var r = b.children[0]; return b.modelData.value ? Math.abs(r.height - Math.max(3, b.height * b.modelData.value / most)) < 1.5 && r.visible : !r.visible }))
+      var cells = root.seen("usageCell"); check("over its own days", Math.abs(w[52].mapToItem(root.page.content, 0, 0).x - cells[cells.length - 1].mapToItem(root.page.content, 0, 0).x) < 1)
+      var m = root.seen("usageAgent"); check("each model has its agent's mark", m.length === root.rows().length && m.every(function(one) { return Array.from(one.children).some(function(part) { return part.visible && part.radius !== undefined && String(part.color) === String(root.page.dim) }) }))
+      root.page.cursor = root.page.cells.length - 10; root.kept = root.page.cells[root.page.cursor]; root.press(["w"])
+    },
+    function() { check("a real W key chooses the week", root.page.from <= root.kept.day && root.page.to >= root.kept.day && Date.parse(root.page.to) - Date.parse(root.page.from) === 6 * 864e5 && new Date(root.page.from).getUTCDay() === 1 && root.page.cells[root.page.cursor].day === root.kept.day)
+      root.press(["-M", "shift", "-k", "Return", "-m", "shift"]) },
+    function() { check("Shift and Enter its month", root.page.from === root.kept.day.slice(0, 7) + "-01" && root.page.to === Model.monthEnd(root.kept.day)); shoot("days-month", function() { root.page.clear(); root.page.chosenMetric = "prompts" }) },
+    function() { check("no bars in the table for prompts, which have no column", root.page.metric === "prompts" && root.page.sortBy === "name" && root.seen("usageBar").length === 0); root.page.chosenMetric = "tokens"
+      // Unknown is never shown as zero.
+      var was = root.page.page, now = {}; for (var k in was) now[k] = was[k]
+      now.rows = [[was.today, "codex", "gpt-unpriced", [5, 5, 5, 0], null, [0, 0, 0, 0]]]; now.activity = [["2026-01-07", "codex", 3, ["zz"]], [was.today, "codex", 1, ["yy"]]]; root.empty = was; root.page.page = now; root.page.choose("2026-01-07", "2026-01-07") },
+    function() { check("a day whose tokens are gone has no zero", root.seen("usageFigure").slice(0, 2).every(function(f) { return root.texts(f)[0] === "?" })); root.page.clear(); root.page.view = "trend"; root.page.chosenMetric = "cost" },
+    function() { check("nor has a Trend without a known price", !root.texts(root.page.content).some(function(t) { return t.indexOf("Tallest") === 0 }) && root.seen("usageMark").length > 0); root.page.page = root.empty; root.page.view = "days"; root.page.chosenMetric = "tokens" },
     function() { root.page.back() },
     function() { check("back opens the menu", root.menu.opened && !root.page.opened); root.menu.close(); root.menu.open() },
     function() { var n = 0; var row = root.find(root.menu.hero, "usageButton").parent; for (var i = 0; i < row.children.length; i++) if (row.children[i].objectName === "usageButton") n++; check("one button after reopening", n === 1); check("the end", true); Qt.quit() }

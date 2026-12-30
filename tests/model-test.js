@@ -63,7 +63,21 @@ const exact = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a, (k, 
 // Shares and bars: money spent and money saved are never compared, and no price is no share.
 const priced = [{ local: false, tokens: [6, 0, 0, 2], cost: 3 }, { local: false, tokens: [2, 0, 0, 0], cost: 1 }, { local: true, tokens: [0, 0, 0, 0], cost: 0.5 }, { local: false, tokens: [2, 0, 0, 0], cost: null }]
 exact(["tokens", "kind0", "kind1", "cost", "name"].map(w => priced.map(m => M.shareOf(priced, m, w))), [[2 / 3, 1 / 6, 0, 1 / 6], [0.6, 0.2, 0, 0.2], [null, null, null, null], [0.75, 0.25, 1, null], [null, null, null, null]])
-exact(["tokens", "kind1", "cost", "first"].map(w => priced.map(m => M.barOf(priced, m, w))), [[1, 0.25, 0, 0.25], [0, 0, 0, 0], [1, 1 / 3, 1, 0], [0, 0, 0, 0]])
+exact(["tokens", "kind1", "cost", "first"].map(w => priced.map(m => M.barOf(priced, m, w))), [[1, 0.25, 0, 0.25], [0, 0, 0, 0], [1, 1 / 3, 0, 0], [0, 0, 0, 0]])
+// Money saved has bars only where nothing was spent.
+exact(priced.filter(m => m.local).concat({ local: true, tokens: [0, 0, 0, 0], cost: 0.25 }).map((m, i, all) => M.barOf(all, m, "cost")), [1, 0.5])
+// The weeks add up to the days, and what is around a day: across a month's end, on a Sunday, on a Monday.
+const whole = M.calendar(page, { agent: "", model: "" }, "tokens")
+exact([M.weeks(whole).length, M.weeks(whole).every((w, i) => w.day === whole[7 * i].day && w.value === whole.slice(7 * i, 7 * i + 7).reduce((t, c) => t + c.value, 0)), M.weeks(whole).slice(-1)[0].to], [53, true, page.today])
+exact([M.around("2026-03-01", false), M.around("2026-03-02", false), M.around("2026-02-10", true)], [{ from: "2026-02-23", to: "2026-03-01" }, { from: "2026-03-02", to: "2026-03-08" }, { from: "2026-02-01", to: "2026-02-28" }])
+// Quiet text can be read in the themes where 62% of the main colour couldn't: Catppuccin Latte, Rose Pine, Kanagawa.
+const rgb = h => ({ r: parseInt(h.slice(0, 2), 16) / 255, g: parseInt(h.slice(2, 4), 16) / 255, b: parseInt(h.slice(4), 16) / 255 })
+same(M.contrast(rgb("000000"), rgb("ffffff")).toFixed(1), "21.0")
+for (const [ink, back] of [["4c4f69", "eff1f5"], ["575279", "faf4ed"], ["dcd7ba", "1f1f28"]].map(two => two.map(rgb))) {
+  const part = M.quiet(ink, back), mix = k => back[k] + (ink[k] - back[k]) * part
+  same(part < 0.95 && M.contrast({ r: mix("r"), g: mix("g"), b: mix("b") }, back) >= 4.5, true)
+}
+exact([7, 999, 2692, 1234567].map(M.count), ["7", "999", "2,692", "1,234,567"])
 // Trend: the whole of the agent, the chosen model's part of it, and why a column is empty.
 const bar = (scope, metric, range, from) => M.trend(page, scope, metric, range, from || "").cells
 const told = (cells) => cells.filter(c => c.state !== "idle" && c.state !== "none").map(c => [c.day.slice(5), c.value, c.part, c.state])

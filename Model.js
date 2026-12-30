@@ -78,6 +78,23 @@ function calendar(page, scope, metric) {
   return shade(out)
 }
 
+// The weeks of `calendar`, each with what its days add up to.
+function weeks(cells) {
+  var out = []
+  for (var i = 0; i < cells.length; i += 7) {
+    var days = cells.slice(i, i + 7)
+    out.push({ day: days[0].day, to: days[days.length - 1].to, value: sum(days.map(function(one) { return one.value })) })
+  }
+  return out
+}
+
+// The month or the week, from Monday, that a day is in.
+function around(day, month) {
+  if (month) return { from: day.slice(0, 7) + "-01", to: monthEnd(day) }
+  var start = utc(day) - (new Date(utc(day)).getUTCDay() + 6) % 7 * DAY
+  return { from: iso(start), to: iso(start + 6 * DAY) }
+}
+
 // Four shades by quarter of the days used, one scale for the whole grid.
 function shade(cells) {
   var values = []
@@ -106,8 +123,10 @@ function shareOf(models, m, what) {
   return own === null || !whole ? null : own / whole
 }
 
-// How long a model's bar is, beside the largest of its column: 0 to 1.
+// How long a model's bar is, beside the largest of its column: 0 to 1. Money saved has none beside money spent: on
+// a scale of its own, cents would look like hundreds of dollars.
 function barOf(models, m, what) {
+  if (what === "cost" && m.local && models.some(function(one) { return !one.local })) return 0
   var own = figure(m, what), most = Math.max.apply(null, [0].concat(peers(models, m, what).map(function(one) { return figure(one, what) })))
   return own === null || !most ? 0 : own / most
 }
@@ -374,6 +393,26 @@ function monthEnd(isoDay) {
   return iso(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0))
 }
 
+// How well one colour can be read on another, from 1 to 21. Colours are { r, g, b } from 0 to 1.
+function contrast(one, two) {
+  function light(c) {
+    var parts = [c.r, c.g, c.b].map(function(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) })
+    return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2] + 0.05
+  }
+  var a = light(one), b = light(two)
+  return a > b ? a / b : b / a
+}
+
+// How much of the main colour quiet text needs to be read easily: themes differ too much for one number.
+function quiet(ink, back) {
+  function mix(part) { return { r: back.r + (ink.r - back.r) * part, g: back.g + (ink.g - back.g) * part, b: back.b + (ink.b - back.b) * part } }
+  var part = 0.7
+  while (part < 0.95 && contrast(mix(part), back) < 4.5) part += 0.01
+  return part
+}
+
+function count(n) { return String(n).replace(/\B(?=(\d{3})+$)/g, ",") }
+
 function tokens(n) {
   return n >= 1e9 ? (n / 1e9).toFixed(2) + " B" : n >= 1e6 ? (n / 1e6).toFixed(1) + " M" : n >= 1e3 ? (n / 1e3).toFixed(n < 1e4 ? 1 : 0) + " K" : String(n)
 }
@@ -384,7 +423,7 @@ function money(usd, rate) {
   if (value < 0.0001) return "<" + sign + "0.0001"
   if (value < 0.01) return sign + value.toFixed(4)
   if (value < 100) return sign + value.toFixed(2)
-  return sign + String(Math.round(value)).replace(/\B(?=(\d{3})+$)/g, ",")
+  return sign + count(Math.round(value))
 }
 
 function percent(part, whole) {

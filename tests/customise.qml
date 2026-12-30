@@ -292,9 +292,13 @@ ShellRoot {
     function() { root.kept = states().split(","); root.press(["-k", "Right"]) },
     function() { check("a column moves by key: " + states(), states() === "figures,kinds,chart,table,kind0,first,kind1,kind2,kind3,tokens,cost"); root.press(keysOf("Left", 2)) },
     function() { check("and stops at its own kind's top: " + states(), states() === root.defaults); reader.running = true },
-    function() { check("moves by key are saved: " + saved(), saved() === root.defaults); root.press(keysOf("Down", 12)) },
+    function() { check("moves by key are saved: " + saved(), saved() === root.defaults); root.press(keysOf("Down", 12).concat(keysOf("Up", 1))) },
     function() { root.press(["-k", "Return"]) },
-    function() { check("down stops at the last line: " + states(), states() === root.defaults + "-"); root.press(keysOf("Up", 14)) },
+    function() { check("the last column is above Restore defaults: " + states(), states() === root.defaults + "-"); root.press(keysOf("Down", 3)) },
+    function() { check("down stops at Restore defaults", root.page.line === "defaults" && seen("usageDefaults")[0].hasCursor); root.press(["-k", "Return"]) },
+    function() { check("which a key can press: " + states(), states() === root.defaults); root.press(keysOf("Up", 1)) },
+    function() { root.press(["-k", "Return"]) },
+    function() { root.press(keysOf("Up", 14)) },
     function() { root.press(["-k", "Return"]) },
     function() { check("up stops at the first: " + states(), states().indexOf("figures-,") === 0); var l = line("figures"), y = l.mapToItem(root.flick, 0, 0).y; check("and it stays in view: " + Math.round(y), y >= -1 && y + l.height <= root.flick.height + 1); root.page.range = "7"; root.press(["0"]) },
     function() { check("0 resets with the list open", root.page.range === "365"); check("0 keeps the customised page", section("figures").visible === false && states().slice(-5) === "cost-"); tap("usageDefaults"); root.press(["-k", "Escape"]) },
@@ -317,11 +321,11 @@ ShellRoot {
     ],
     "narrow2": [
     function() { root.press(["c"]) },
-    function() { var w = root.flick.width, off = []; ["usageLine", "usageToggle", "usageUp", "usageDown", "usageCustomise", "usageDefaults"].forEach(function(n) { seen(n).forEach(function(b) { var x = b.mapToItem(root.flick, 0, 0).x; if (x < -1 || x + b.width > w + 1 || b.width < 8 || b.height < 8) off.push(n) }) }); check("the list fits the page: " + off, off.length === 0)
+    function() { var w = root.flick.width, off = []; ["usageLine", "usageToggle", "usageUp", "usageDown", "usageCustomise", "usageDefaults", "usageListClose"].forEach(function(n) { seen(n).forEach(function(b) { var x = b.mapToItem(root.flick, 0, 0).x; if (x < -1 || x + b.width > w + 1 || b.width < 8 || b.height < 8) off.push(n) }) }); check("the list fits the page: " + off, off.length === 0)
       var l = lines(), over = false; for (var i = 1; i < l.length; i++) { var a = l[i - 1].mapToItem(root.flick, 0, 0), b = l[i].mapToItem(root.flick, 0, 0); if (Math.abs(a.x - b.x) < 5 && a.y + l[i - 1].height > b.y + 1) over = true } check("no line over another", !over)
       ;["figures", "kinds", "table"].forEach(function(n) { act(n, "usageUp") }); act("chart", "usageUp"); act("chart", "usageUp") },
     function() { var s = seen("usageSection").sort(byY), over = false; for (var i = 1; i < s.length; i++) { var a = s[i - 1], y = a.mapToItem(root.flick, 0, a.height).y; if (y > s[i].mapToItem(root.flick, 0, 0).y + 1) over = true } check("no section over another: " + sections(), s.length === 4 && !over)
-      var c = seen("usageCustomise")[0]; check("Customise stays under them", c.mapToItem(root.flick, 0, 0).y > s[3].mapToItem(root.flick, 0, s[3].height).y - 1); shoot("all", function() { many(); tap("usageDefaults"); root.press(["-k", "Escape"]) }) },
+      var c = seen("usageDefaults")[0]; check("the list stays under them", c.mapToItem(root.flick, 0, 0).y > s[3].mapToItem(root.flick, 0, s[3].height).y - 1); shoot("all", function() { many(); tap("usageDefaults"); root.press(["-k", "Escape"]) }) },
     function() { root.flick.contentY = 0; root.page.model = root.page.totals.models[2].id },
     function() { var r = seen("usageRow").sort(byY)[6]; root.flick.contentY += r.mapToItem(root.flick, 0, 0).y },
     function() { check("titles stay with a model chosen", titleTops().every(function(y) { return y >= -1 && y < 24 })); root.page.range = "7" },

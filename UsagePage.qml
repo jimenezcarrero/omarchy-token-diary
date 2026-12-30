@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -20,6 +21,8 @@ Panel {
   readonly property string scanner: String(Qt.resolvedUrl("bin/usage-scan")).replace(/^file:\/\//, "")
   property var page: null
   property bool failed: false
+  // When the last count that worked ended, since the shell started.
+  property string countedAt: ""
   property string agent: ""
   property string model: ""
   property string chosenMetric: "tokens"
@@ -59,7 +62,7 @@ Panel {
   // The page of keys and words, in place of everything else.
   property bool helping: false
   readonly property var helpLines: ({
-    move: ["arrows", "enter", "scroll", "ends"],
+    move: ["arrows", "enter", "month", "week", "scroll", "ends"],
     filter: ["time", "agent", "model", "reread", "reset"],
     show: ["view", "measure", "breakdown", "share", "sort", "turn"],
     page: ["customise", "count", "help", "back"],
@@ -89,8 +92,8 @@ Panel {
   readonly property var bars: counted && view === "trend" ? Model.trend(counted, scope, metric, range, from) : null
   // Trend stacks the agents where it shows all of them, and not one model's part.
   readonly property var stacked: bars && agent === "" && model === "" ? Model.families(bars.cells) : []
-  // Shades of the theme's main colour: its other colours are too alike in most themes.
-  function shade(id) { return Util.alpha(ink, [1, 0.62, 0.38, 0.22][Math.max(0, Model.FAMILIES.indexOf(id))]) }
+  // Shades of one colour: a theme's other colours are too alike in most themes.
+  function shade(id) { return Util.alpha(plot, [1, 0.62, 0.38, 0.22][Math.max(0, Model.FAMILIES.indexOf(id))]) }
   function agentName(id) { var one = page.agents.filter(function(a) { return a.id === id })[0]; return one ? one.name : id }
   readonly property var cells: grid ? grid.cells : bars ? bars.cells : counted ? Model.calendar(counted, scope, metric) : []
   readonly property int perColumn: grid ? Math.max(1, grid.rows.length) : bars ? 1 : 7
@@ -101,17 +104,30 @@ Panel {
     var order = Model.order(counted, agent, range, from, sortBy, ascending)
     return totals.models.slice().sort(function(x, y) { return order.indexOf(x.id) - order.indexOf(y.id) })
   }
-  // The column with bars: the one sorted by, or the measure's own when that has no figures or, beside the squares, no room.
+  // The column with bars: the one sorted by, or the measure's own when that has no figures or, beside the squares, no
+  // room. Prompts have no column, so no bars either.
   readonly property string barred: {
     var none = sortBy === "name" || sortBy === "first" || (timeline && besides.indexOf(sortBy) < 0)
-    return !none ? sortBy : metric === "cost" ? "cost" : "tokens"
+    return !none ? sortBy : metric === "prompts" ? "" : metric
   }
   readonly property real euro: page && page.eurPerUsd ? page.eurPerUsd : 0
   readonly property bool localOnly: Model.isLocalOnly({}, scope)
 
   readonly property Item content: panel.loadedContent
   readonly property color ink: Commons.Color.popups.text
-  readonly property color dim: Util.alpha(ink, 0.62)
+  readonly property color dim: Util.alpha(ink, Model.quiet(ink, Commons.Color.popups.background))
+  // What the data is drawn in: the theme's accent, unless it is too close to the background.
+  readonly property color plot: Model.contrast(Commons.Color.accent, Commons.Color.popups.background) < 3 ? ink : Commons.Color.accent
+  // Prompts whose tokens are gone: then no tokens is unknown, not zero.
+  readonly property var complete: page ? Model.complete(page, scope, firstDay, lastDay, excludeReread) : null
+  // What the totals leave out.
+  readonly property string leftOut: {
+    if (!complete || !totals) return ""
+    var out = []
+    if (complete.share !== "") out.push(totals.unpriced.length && complete.share !== "100%" ? strings.t("complete.priceNot").arg(complete.share).arg(totals.unpriced.join(", ")) : strings.t("complete.price").arg(complete.share))
+    if (complete.days) out.push(complete.days === 1 ? strings.t("complete.day") : strings.t("complete.days").arg(complete.days))
+    return out.join(" · ")
+  }
 
   function refresh() { if (!scan.running) scan.running = true }
   function after(list, current) { return list[(list.indexOf(current) + 1) % list.length] }
@@ -126,7 +142,7 @@ Panel {
   }
   function heading(what) { return called(what) + (sortBy !== what ? "" : ascending ? " ↑" : " ↓") }
   // The longest one is "≈ <$0.0001 saved".
-  readonly property real priceWidth: Style.space(114)
+  readonly property real priceWidth: Style.space(110)
   // "Cache write" with its arrow is wider than any figure.
   readonly property real longTitle: Style.space(16)
   // How wide a column is, where a figure of tokens has `figure`.
@@ -147,6 +163,7 @@ Panel {
   }
   // Moves a line of the list up (-1) or down (1), or turns it on or off (0).
   function change(what, by) {
+    if (what === "defaults") { if (!by) customise(Model.layout("")); return }
     // Also after a click, so the keys go on from there.
     line = what
     var next = { sections: sections, columns: columns }, kind = Model.placeOf(sections, what) < 0 ? "columns" : "sections"
@@ -155,13 +172,21 @@ Panel {
   }
   function toggleList() { line = ""; customising = !customising }
   function nextLine(dy) {
-    var all = sections.concat(columns).map(function(one) { return one[0] })
+    var all = sections.concat(columns).map(function(one) { return one[0] }).concat(["defaults"])
     var next = all[line === "" ? 0 : Math.max(0, Math.min(all.length - 1, all.indexOf(line) + dy))]
     // Chosen anew even at the ends, which scrolls it back into view.
     line = ""
     line = next
   }
   function choose(start, end) { if (from === start && to === end) clear(); else { from = start; to = end } }
+  // The month or week around the cursor, for the keys.
+  function chooseAround(month) {
+    var cell = cells[cursor]
+    if (!cell) return
+    var span = Model.around(cell.day, month), id = grid ? grid.rows[cell.row].id : ""
+    choose(span.from, span.to)
+    cursor = cells.findIndex(function(one) { return one.day <= cell.day && one.to >= cell.day && (!grid || grid.rows[one.row].id === id) })
+  }
   // A cell of the grid: its days, and in a model's row that model too. Again to undo.
   function pick(index) {
     var cell = cells[index]
@@ -175,7 +200,7 @@ Panel {
     from = cell.day; to = cell.to
     if (active) cursor = cells.findIndex(function(one) { return one.day <= cell.day && one.to >= cell.day && (!grid || grid.rows[one.row].id === id) })
   }
-  function shown(value) { return metric === "cost" ? "≈ " + Model.money(value, euro) : metric === "prompts" ? String(value) : Model.tokens(value) }
+  function shown(value) { return metric === "cost" ? "≈ " + Model.money(value, euro) : metric === "prompts" ? Model.count(value) : Model.tokens(value) }
   // A model's figure as text, or as its share of the column. Without a model, as on days it wasn't used, a dash.
   function said(m, what) {
     if (!m) return "–"
@@ -188,6 +213,7 @@ Panel {
     return m.local ? strings.t("model.saved").arg(amount) : m.extra >= 0.005 ? "* " + amount : amount
   }
   function shortDay(iso) { return new Date(iso + "T12:00:00").toLocaleDateString(Qt.locale(Commons.I18n.formatLocale), "d MMM") }
+  function fullDay(iso) { return new Date(iso + "T12:00:00").toLocaleDateString(Qt.locale(Commons.I18n.formatLocale), "d MMM yyyy") }
   function period(day, to) { return day === to ? longDay(day) : longDay(day) + " – " + longDay(to) }
   function longDay(iso) { return new Date(iso + "T12:00:00").toLocaleDateString(Qt.locale(Commons.I18n.formatLocale), "ddd d MMM yyyy") }
   function take(text) {
@@ -216,7 +242,11 @@ Panel {
   Process {
     id: scan
     command: [root.scanner]
-    stdout: StdioCollector { onStreamFinished: root.failed = !root.take(text) }
+    stdout: StdioCollector { onStreamFinished: {
+        root.failed = !root.take(text)
+        if (!root.failed) root.countedAt = new Date().toLocaleTimeString(Qt.locale(Commons.I18n.formatLocale), Locale.ShortFormat)
+      }
+    }
   }
 
   // What Customise saves. Read and written at once, so nothing is shown first in another order, or lost.
@@ -249,8 +279,62 @@ Panel {
     width: one && root.totals ? (parent.width - x) * Model.barOf(root.totals.models, one, what) : 0
     height: parent.height
     radius: Style.space(2)
-    color: Util.alpha(root.ink, 0.16)
+    color: Util.alpha(root.plot, 0.24)
     visible: what === root.barred && width > 0
+  }
+
+  // Whose model it is: Omarchy's own mark for the agent, in the colour of the text. Without one the place stays empty.
+  component AgentMark: Item {
+    id: mark
+    property string agent: ""
+    property color color: root.dim
+    readonly property string folder: "file://" + (Quickshell.env("OMARCHY_PATH") || "/usr/share/omarchy") + "/shell/plugins/agents/assets/"
+    objectName: "usageAgent"
+    width: Style.space(12)
+    height: width
+    Image {
+      id: markImage
+      anchors.fill: parent
+      visible: false
+      layer.enabled: true
+      source: mark.folder + mark.agent + ".svg"
+      sourceSize { width: mark.width * 2; height: mark.height * 2 }
+      fillMode: Image.PreserveAspectFit
+    }
+    // The colour through the mark's shape, as the bar's tray does it: tinting would keep a dark mark dark.
+    Rectangle {
+      anchors.fill: parent
+      visible: markImage.status === Image.Ready
+      color: mark.color
+      layer.enabled: true
+      layer.effect: MultiEffect { maskEnabled: true; maskSource: markImage; maskThresholdMin: 0.5; maskSpreadAtMin: 1 }
+    }
+  }
+
+  // Values or shares, with the figures they change.
+  component Shares: Row {
+    spacing: Style.space(4)
+    Repeater {
+      model: [false, true]
+      Button {
+        required property bool modelData
+        text: strings.t(modelData ? "show.share" : "show.values")
+        fontSize: Style.font.bodySmall
+        selected: root.share === modelData
+        onClicked: root.share = modelData
+      }
+    }
+  }
+
+  // One of the page's own buttons, at its top.
+  component Act: Button {
+    width: Style.space(34)
+    height: width
+    background: Util.alpha(root.ink, 0.07)
+    iconSize: Style.font.title
+    fontSize: Style.font.title
+    horizontalPadding: 0
+    verticalPadding: 0
   }
 
   // One figure of a model, in the table or beside its squares.
@@ -418,7 +502,7 @@ Panel {
         // The key catcher takes X for delete, which this page doesn't have.
         else if (event.text === "x") keys.textKey("x", event.modifiers)
       }
-      onActivateRequested: if (root.helping) return; else if (root.customising) { if (root.line !== "") root.change(root.line, 0) } else if (root.cursor >= 0) root.pick(root.cursor)
+      onActivateRequested: function(modifiers) { if (root.helping) return; else if (root.customising) { if (root.line !== "") root.change(root.line, 0) } else if (root.cursor >= 0) { if (modifiers & Qt.ShiftModifier) root.chooseAround(true); else root.pick(root.cursor) } }
       onCloseRequested: if (root.helping) root.helping = false; else if (root.customising) root.toggleList(); else if (root.from !== "" || root.cursor >= 0) root.clear(); else if (root.model !== "") root.model = ""; else root.back()
       onTabRequested: function(direction) { if (root.menu && !root.helping) root.menu.switchPanel(direction) }
       onTextKey: function(text, modifiers) {
@@ -438,6 +522,7 @@ Panel {
           if (next && next !== root.sortBy) root.sortOn(next)
         }
         else if (text === "t") { var range = root.after(["today", "7", "30", "90", "365"], root.range); root.clear(); root.range = range }
+        else if (text === "w") root.chooseAround(false)
         else if (text === "c") root.toggleList()
         else if (text === "0") root.reset()
         else if (text === "a" && root.page) { root.model = ""; root.agent = root.after([""].concat(root.page.agents.map(function(a) { return a.id })), root.agent) }
@@ -461,52 +546,83 @@ Panel {
           width: flick.width
           spacing: Style.space(12)
 
-          // ---- Title, what is selected, and when
+          // ---- Title, the days shown and the model chosen, and when
           Item {
             width: parent.width
-            height: ranges.implicitHeight
+            height: Math.max(heading.height, ranges.height)
             Row {
+              id: heading
               anchors.verticalCenter: parent.verticalCenter
-              spacing: Style.space(10)
-              Label { text: strings.t("title"); font.pixelSize: Style.font.title; font.bold: true }
-              // What is selected, each with its own way out.
-              Repeater {
-                model: [root.model === "" ? null : { what: "model", text: root.model.slice(root.model.indexOf("/") + 1) },
-                  root.from === "" ? null : { what: "period", text: root.from === root.to ? root.shortDay(root.from) : root.shortDay(root.from) + " – " + root.shortDay(root.to) }].filter(function(one) { return one })
-                Label {
-                  id: selected
-                  required property var modelData
-                  anchors.verticalCenter: parent.verticalCenter
-                  text: modelData.text + " ×"
-                  color: selectedMouse.containsMouse ? root.ink : root.dim
-                  MouseArea {
-                    id: selectedMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: if (selected.modelData.what === "model") root.model = ""; else root.clear()
+              spacing: Style.space(14)
+              Row {
+                anchors.verticalCenter: parent.verticalCenter
+                height: Style.space(24)
+                leftPadding: 1
+                spacing: Style.space(3)
+                Repeater {
+                  model: [9, 17, 13, 23]
+                  Rectangle { required property int modelData; anchors.bottom: parent.bottom; width: Style.space(4); height: Style.space(modelData); color: root.plot }
+                }
+              }
+              Column {
+                Row {
+                  spacing: Style.space(10)
+                  Label { id: pageTitle; text: strings.t("title"); font.pixelSize: Style.font.title; font.bold: true }
+                  // What is chosen, with its own way out, as with the days under it.
+                  Label {
+                    objectName: "usageChosenModel"
+                    visible: root.model !== ""
+                    anchors.baseline: pageTitle.baseline
+                    width: Math.min(implicitWidth, column.width - ranges.width - Style.space(66) - pageTitle.width)
+                    elide: Text.ElideMiddle
+                    text: root.model.slice(root.model.indexOf("/") + 1) + " ×"
+                    color: modelMouse.containsMouse ? root.ink : root.dim
+                    MouseArea { id: modelMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.model = "" }
                   }
+                }
+                Label {
+                  objectName: "usageDates"
+                  visible: !!root.page
+                  text: (root.firstDay === root.lastDay ? root.fullDay(root.firstDay) : root.fullDay(root.firstDay) + " – " + root.fullDay(root.lastDay)) + (root.from === "" ? "" : " ×")
+                  color: root.from !== "" && !daysMouse.containsMouse ? root.ink : root.dim
+                  font.pixelSize: Style.font.caption
+                  font.bold: true
+                  font.capitalization: Font.AllUppercase
+                  font.letterSpacing: Style.space(1)
+                  MouseArea { id: daysMouse; anchors.fill: parent; enabled: root.from !== ""; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.clear() }
                 }
               }
             }
             Row {
               id: ranges
-              anchors.right: parent.right
+              anchors { right: parent.right; verticalCenter: parent.verticalCenter }
               spacing: Style.space(4)
               Repeater {
                 model: ["today", "7", "30", "90", "365"]
                 Button {
                   required property string modelData
+                  anchors.verticalCenter: parent.verticalCenter
                   text: strings.t("range." + modelData)
                   fontSize: Style.font.bodySmall
                   selected: root.from === "" && root.range === modelData
                   onClicked: { root.clear(); root.range = modelData }
                 }
               }
+              Item { width: Style.space(2); height: 1 }
+              Act {
+                objectName: "usageCount"
+                iconText: "󰑐"
+                iconSpinning: scan.running
+                foreground: root.failed ? Commons.Color.urgent : root.ink
+                tooltipText: scan.running ? strings.t("counting") : root.failed ? strings.t(root.page ? "failed" : "broken") : root.countedAt === "" ? strings.t("count") : strings.t("counted").arg(root.countedAt)
+                onClicked: root.refresh()
+              }
+              Act { objectName: "usageCustomise"; iconText: "󰘮"; selected: root.customising; tooltipText: strings.t("customise"); onClicked: root.toggleList() }
+              Act { objectName: "usageHelp"; text: "?"; tooltipText: strings.t("help"); onClicked: root.helping = true }
             }
           }
 
-          // ---- Whose
+          // ---- Whose, and the filter that changes every figure
           Item {
             width: parent.width
             height: agents.implicitHeight
@@ -534,21 +650,14 @@ Panel {
                 fontSize: Style.font.bodySmall
                 onClicked: root.reset()
               }
-              Repeater {
-                model: [false, true]
-                Button {
-                  required property bool modelData
-                  text: strings.t(modelData ? "show.share" : "show.values")
-                  fontSize: Style.font.bodySmall
-                  selected: root.share === modelData
-                  onClicked: root.share = modelData
-                }
-              }
               Button {
-                objectName: "usageHelp"
-                text: "?"
+                objectName: "usageExclude"
+                iconText: root.excludeReread ? "󰄲" : "󰄱"
+                iconSize: Style.font.body
+                text: strings.t("metric.new")
                 fontSize: Style.font.bodySmall
-                onClicked: root.helping = true
+                selected: root.excludeReread
+                onClicked: root.excludeReread = !root.excludeReread
               }
             }
           }
@@ -597,12 +706,13 @@ Panel {
                     var t = root.totals
                     if (!t) return []
                     function money(known, usd) { return known ? "≈ " + Model.money(usd, root.euro) : "?" }
-                    return [["tokens", Model.tokens(Model.sum(t.tokens))],
-                      ["cost", t.cloud ? money(t.priced, Model.sum(t.cost)) : "–"],
+                    var all = Model.sum(t.tokens), gone = !all && !!root.complete && root.complete.days > 0
+                    return [["tokens", gone ? "?" : Model.tokens(all)],
+                      ["cost", t.cloud ? money(t.priced, Model.sum(t.cost)) : gone && !root.localOnly ? "?" : "–"],
                       ["saved", t.local ? money(t.savedPriced, t.saved) : "–"],
                       // Neither is recorded per model.
-                      ["prompts", root.model === "" ? String(t.prompts) : "–"],
-                      ["sessions", root.model === "" ? String(t.sessions) : "–"],
+                      ["prompts", root.model === "" ? Model.count(t.prompts) : "–"],
+                      ["sessions", root.model === "" ? Model.count(t.sessions) : "–"],
                       ["days", String(t.activeDays)],
                       ["streak", String(t.streak)]]
                   }
@@ -624,7 +734,8 @@ Panel {
                   }
                 }
               }
-              Label { visible: text !== ""; text: figures.changed; color: root.dim; font.pixelSize: Style.font.caption }
+              Note { visible: text !== ""; text: figures.changed }
+              Note { objectName: "usageComplete"; visible: text !== ""; text: root.leftOut }
             }
 
             // ---- Kinds
@@ -652,7 +763,7 @@ Panel {
                       required property int modelData
                       width: kindRow.whole > 0 ? (kindRow.width - Style.space(60)) * kindRow.values[modelData] / kindRow.whole : 0
                       height: Style.space(14)
-                      KindFill { anchors { fill: parent; rightMargin: parent.width > Style.space(6) ? 2 : 0 } kind: parent.modelData }
+                      KindFill { anchors { fill: parent; rightMargin: parent.width > Style.space(6) ? 2 : 0 } kind: parent.modelData; ink: root.plot }
                     }
                   }
                 }
@@ -667,9 +778,18 @@ Panel {
                     required property int modelData
                     width: kinds.width / 4
                     spacing: Style.space(6)
-                    KindFill { width: Style.space(14); height: width; y: Style.space(1); kind: legend.modelData }
+                    KindFill { width: Style.space(14); height: width; y: Style.space(1); kind: legend.modelData; ink: root.plot }
                     Column {
-                      Label { text: strings.t("kind." + legend.modelData); font.pixelSize: Style.font.caption }
+                      Row {
+                        spacing: Style.space(10)
+                        Label { text: strings.t("kind." + legend.modelData); font.pixelSize: Style.font.caption }
+                        Label {
+                          visible: kinds.money !== "" && !(root.excludeReread && legend.modelData === 2)
+                          text: visible ? "≈ " + Model.money(root.totals[kinds.money][legend.modelData], root.euro) : ""
+                          color: root.dim
+                          font.pixelSize: Style.font.caption
+                        }
+                      }
                       Label {
                         font.pixelSize: Style.font.caption
                         color: root.dim
@@ -727,17 +847,17 @@ Panel {
                 Row {
                   anchors.right: parent.right
                   spacing: Style.space(4)
+                  // Beside the squares are figures too.
+                  Shares { visible: root.timeline }
+                  Item { visible: root.timeline; width: Style.space(8); height: 1 }
                   Repeater {
-                    // The filter sits among the measures, and stays lit beside the one that is shown.
-                    model: [root.measures[0], "new"].concat(root.measures.slice(1))
+                    model: root.measures
                     Button {
                       required property string modelData
-                      readonly property bool filter: modelData === "new"
-                      objectName: filter ? "usageExclude" : ""
                       text: strings.t("metric." + modelData)
                       fontSize: Style.font.bodySmall
-                      selected: filter ? root.excludeReread : root.metric === modelData
-                      onClicked: if (filter) root.excludeReread = !root.excludeReread; else root.chosenMetric = modelData
+                      selected: root.metric === modelData
+                      onClicked: root.chosenMetric = modelData
                     }
                   }
                 }
@@ -750,7 +870,14 @@ Panel {
                 visible: root.cells.length > 0 && !root.tabled
                 width: parent.width
                 readonly property int columns: Math.ceil(root.cells.length / root.perColumn)
-                readonly property real names: root.grid ? Style.space(156) : 0
+                readonly property real names: root.grid ? Style.space(156) : weekly ? Style.space(26) : 0
+                // Days, which have a bar for each week above them.
+                readonly property bool weekly: !root.grid && !root.bars
+                readonly property var weeks: weekly ? Model.weeks(root.cells) : []
+                readonly property real busiestWeek: Math.max.apply(null, [0].concat(weeks.map(function(one) { return one.value })))
+                // The one under the mouse.
+                property int week: -1
+                onWeeklyChanged: week = -1
                 readonly property real figure: Style.space(kindsFit ? 69 : 60)
                 // Room for all the columns that are on, the kinds too.
                 readonly property bool kindsFit: !!root.grid && width - names - columns * Style.space(16) >= root.widths(root.tableColumns.filter(function(what) { return what !== "first" }), Style.space(69))
@@ -768,7 +895,7 @@ Panel {
                 // What the highest bar stands for.
                 readonly property real tallest: root.bars ? Math.max.apply(null, root.bars.cells.map(function(cell) { return cell.value })) : 0
                 function chosen(cell) { return cell.to >= root.firstDay && cell.day <= root.lastDay }
-                readonly property real labelRow: Style.space(16)
+                readonly property real labelRow: Style.space(weekly ? 60 : 16)
                 height: labelRow + rowStep * root.perColumn
 
                 // Months, or dates where the columns are days; each chooses what it names.
@@ -805,6 +932,58 @@ Panel {
                   }
                 }
 
+                // How much each week was: the squares' four shades can't tell a busy day from a huge one.
+                Label { visible: calendar.weekly; y: calendar.labelRow - Style.space(5) - height; text: strings.t("week"); color: root.dim; font.pixelSize: Style.font.caption }
+                Repeater {
+                  model: calendar.weeks
+                  Item {
+                    id: weekBar
+                    required property var modelData
+                    required property int index
+                    objectName: "usageWeek"
+                    x: calendar.names + index * calendar.step
+                    y: Style.space(16)
+                    width: calendar.step
+                    height: Style.space(39)
+                    opacity: calendar.chosen(modelData) ? 1 : 0.35
+                    Rectangle {
+                      visible: weekBar.modelData.value > 0
+                      anchors.bottom: parent.bottom
+                      width: calendar.side
+                      height: calendar.busiestWeek > 0 ? Math.max(3, parent.height * weekBar.modelData.value / calendar.busiestWeek) : 0
+                      color: Util.alpha(root.plot, calendar.week === weekBar.index ? 0.6 : 0.36)
+                      Rectangle { width: parent.width; height: 2; color: root.plot }
+                    }
+                    MouseArea {
+                      anchors.fill: parent
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onEntered: calendar.week = weekBar.index
+                      onExited: if (calendar.week === weekBar.index) calendar.week = -1
+                      onClicked: if (weekBar.modelData.value > 0) root.choose(weekBar.modelData.day, weekBar.modelData.to)
+                    }
+                  }
+                }
+                Repeater {
+                  model: calendar.weekly && root.cells.length > 6 ? [0, 2, 4, 6] : []
+                  Label {
+                    required property int modelData
+                    y: calendar.labelRow + modelData * calendar.rowStep + (calendar.side - height) / 2
+                    text: new Date(root.cells[modelData].day + "T12:00:00").toLocaleDateString(Qt.locale(Commons.I18n.formatLocale), "ddd")
+                    color: root.dim
+                    font.pixelSize: Style.font.caption
+                  }
+                }
+
+                Repeater {
+                  model: root.grid ? root.grid.rows : []
+                  AgentMark {
+                    required property var modelData
+                    required property int index
+                    y: calendar.labelRow + index * calendar.rowStep + (calendar.side - height) / 2
+                    agent: modelData.id.slice(0, modelData.id.indexOf("/"))
+                  }
+                }
                 Repeater {
                   model: root.grid ? root.grid.rows : []
                   Label {
@@ -814,7 +993,8 @@ Panel {
                     readonly property string row: modelData.id
                     objectName: "usageRow"
                     y: calendar.labelRow + index * calendar.rowStep + (calendar.side - height) / 2
-                    width: calendar.names - Style.space(8)
+                    x: Style.space(16)
+                    width: calendar.names - x - Style.space(2)
                     elide: Text.ElideRight
                     text: modelData.name
                     color: root.model === modelData.id || rowMouse.containsMouse ? root.ink : root.dim
@@ -877,7 +1057,7 @@ Panel {
                     height: calendar.side
                     radius: Style.space(2)
                     opacity: inside ? 1 : 0.35
-                    color: modelData.state === "used" ? Util.alpha(root.ink, [0.28, 0.5, 0.74, 1][modelData.level])
+                    color: modelData.state === "used" ? Util.alpha(root.plot, [0.28, 0.5, 0.74, 1][modelData.level])
                       : modelData.state === "none" ? "transparent" : Util.alpha(root.ink, 0.07)
                     border.width: modelData.state === "used" || modelData.state === "idle" ? 0 : 1
                     border.color: Util.alpha(root.ink, modelData.state === "none" ? 0.1 : 0.45)
@@ -904,7 +1084,7 @@ Panel {
                     height: modelData.value > 0 ? Math.max(2, calendar.rowStep * modelData.value / calendar.tallest) : 0
                     // A paler agent would look like another one: a stack has the line under it instead.
                     opacity: root.stacked.length || calendar.chosen(modelData) ? 1 : 0.35
-                    Rectangle { visible: !root.stacked.length; anchors.fill: parent; color: root.model === "" ? root.ink : Util.alpha(root.ink, 0.28) }
+                    Rectangle { visible: !root.stacked.length; anchors.fill: parent; color: root.model === "" ? root.plot : Util.alpha(root.plot, 0.28) }
                     // Every agent on top of those before it, with a gap where there is room for one.
                     Repeater {
                       model: root.stacked
@@ -928,7 +1108,7 @@ Panel {
                       anchors.bottom: parent.bottom
                       width: parent.width
                       height: bar.modelData.value > 0 && bar.modelData.part > 0 ? bar.height * bar.modelData.part / bar.modelData.value : 0
-                      color: root.ink
+                      color: root.plot
                     }
                   }
                 }
@@ -943,7 +1123,7 @@ Panel {
                     y: parent.height + Style.space(2)
                     width: calendar.side
                     height: Style.space(2)
-                    color: Commons.Color.accent
+                    color: root.ink
                   }
                 }
                 // Days that were used but have no bar, so they aren't taken for idle ones.
@@ -963,14 +1143,18 @@ Panel {
 
                 Rectangle {
                   visible: root.cursor >= 0
-                  x: calendar.names + Math.floor(root.cursor / root.perColumn) * calendar.step - 1
-                  y: calendar.labelRow + (root.cursor % root.perColumn) * calendar.rowStep - 1
-                  width: calendar.side + 2
+                  objectName: "usageCursor"
+                  readonly property real off: root.bars ? 1 : 2
+                  x: calendar.names + Math.floor(root.cursor / root.perColumn) * calendar.step - off
+                  y: calendar.labelRow + (root.cursor % root.perColumn) * calendar.rowStep - off
+                  width: calendar.side + 2 * off
                   height: root.bars ? calendar.rowStep + 2 : width
                   radius: Style.space(2)
                   color: "transparent"
                   border.width: Math.max(2, Style.space(2))
-                  border.color: Commons.Color.accent
+                  border.color: root.ink
+                  // A line of background inside it, to show on a full square too.
+                  Rectangle { visible: !root.bars; anchors { fill: parent; margins: parent.border.width } color: "transparent"; border.width: 1; border.color: Commons.Color.popups.background }
                 }
 
                 MouseArea {
@@ -1004,18 +1188,32 @@ Panel {
                   return strings.t("trend.part").arg(cell.part === null ? strings.t("model.unknown") : root.shown(cell.part)).arg(whole(cell.value))
                 }
                 Label {
-                  visible: !!parent.hovered
+                  visible: !!parent.hovered || calendar.week >= 0
                   text: {
-                    var h = parent.hovered
+                    var h = parent.hovered, week = calendar.weeks[calendar.week]
+                    if (!h && week) return root.period(week.day, week.to) + "   " + (week.value > 0 ? root.shown(week.value) : "–")
                     if (!h) return ""
                     return (root.grid ? root.grid.rows[h.row].name + "   " : "") + root.period(h.day, h.to) + "   " + (h.state === "used" || h.part === null ? caption.told(h) : h.state === "prompts" ? strings.t("legend.prompts")
                       : h.state === "other" ? strings.t("legend.other") : h.state === "none" ? strings.t("legend.none") : "–")
                   }
                 }
+                Label {
+                  objectName: "usageBusiest"
+                  visible: calendar.weekly && text !== "" && !parent.hovered && calendar.week < 0
+                  anchors.right: parent.right
+                  text: {
+                    if (!calendar.weekly) return ""
+                    var top = root.cells.reduce(function(best, one) { return calendar.chosen(one) && one.value > (best ? best.value : 0) ? one : best }, null)
+                    return top ? strings.t("busiest").arg(root.shortDay(top.day)).arg(root.shown(top.value)) : ""
+                  }
+                  color: root.dim
+                  font.pixelSize: Style.font.caption
+                }
                 Row {
-                  visible: !parent.hovered
+                  visible: !parent.hovered && calendar.week < 0
                   spacing: Style.space(4)
-                  Label { visible: !!root.bars; text: strings.t("trend.top").arg(caption.whole(calendar.tallest)); color: root.dim; font.pixelSize: Style.font.caption }
+                  // Without a figure there is nothing to say: none of it may be known.
+                  Label { visible: calendar.tallest > 0; text: strings.t("trend.top").arg(caption.whole(calendar.tallest)); color: root.dim; font.pixelSize: Style.font.caption }
                   Repeater {
                     model: root.stacked
                     Row {
@@ -1031,7 +1229,7 @@ Panel {
                   Label { visible: !root.bars; text: strings.t("less"); color: root.dim; font.pixelSize: Style.font.caption }
                   Repeater {
                     model: root.bars ? [] : [0.28, 0.5, 0.74, 1]
-                    Rectangle { required property real modelData; width: Style.space(10); height: width; radius: Style.space(2); color: Util.alpha(root.ink, modelData); anchors.verticalCenter: parent.verticalCenter }
+                    Rectangle { required property real modelData; width: Style.space(10); height: width; radius: Style.space(2); color: Util.alpha(root.plot, modelData); anchors.verticalCenter: parent.verticalCenter }
                   }
                   Label { visible: !root.bars; text: strings.t("more"); color: root.dim; font.pixelSize: Style.font.caption }
                   Repeater {
@@ -1062,13 +1260,28 @@ Panel {
               id: models
               what: "table"
               y: sections.places.table
+              spacing: Style.space(4)
+              Item {
+                visible: root.tableShown
+                width: parent.width
+                height: shares.height + Style.space(8)
+                Rectangle { width: parent.width; height: 1; color: Util.alpha(root.ink, 0.14) }
+                Row {
+                  x: table.edge
+                  anchors.verticalCenter: shares.verticalCenter
+                  spacing: Style.space(9)
+                  Label { id: tableTitle; text: strings.t("table"); font.pixelSize: Style.font.body; font.bold: true }
+                  Label { anchors.baseline: tableTitle.baseline; text: root.listed.length; color: root.dim; font.pixelSize: Style.font.caption }
+                }
+                Shares { id: shares; anchors { right: parent.right; bottom: parent.bottom } }
+              }
               Column {
                 id: table
                 objectName: "usageTable"
                 visible: root.tableShown
                 width: parent.width
                 readonly property real edge: Style.space(6)
-                readonly property real figure: Style.space(70)
+                readonly property real figure: Style.space(68)
                 // The name has what the figures leave.
                 readonly property real name: width - 2 * edge - root.widths(root.tableColumns, figure)
                 Item {
@@ -1078,7 +1291,7 @@ Panel {
                   height: Style.space(20)
                   // The titles stay at the top of the page while rows scroll under it, and leave with the last one.
                   Rectangle {
-                    y: Math.max(0, Math.min(flick.contentY - sections.y - models.y, table.height - height))
+                    y: Math.max(0, Math.min(flick.contentY - sections.y - models.y - table.y, table.height - height))
                     width: parent.width
                     height: parent.height
                     color: y > 0 ? Util.alpha(Commons.Color.popups.background, 1) : "transparent"
@@ -1099,7 +1312,7 @@ Panel {
                     id: line
                     required property var modelData
                     width: table.width
-                    height: Math.max(Style.space(22), named.height + Style.space(6))
+                    height: Math.max(Style.space(20), named.height + Style.space(4))
                     radius: Style.cornerRadius
                     color: root.model === modelData.id ? Util.alpha(root.ink, 0.14) : lineHover.hovered ? Util.alpha(root.ink, 0.07) : "transparent"
                     HoverHandler { id: lineHover }
@@ -1119,11 +1332,12 @@ Panel {
                         Row {
                           id: named
                           spacing: Style.space(6)
+                          AgentMark { id: whose; y: (named.height - height) / 2; agent: line.modelData.id.slice(0, line.modelData.id.indexOf("/")) }
                           // A long name takes a second line rather than being cut.
                           Label {
                             objectName: "usageRow"
                             readonly property string row: line.modelData.id
-                            width: Math.min(implicitWidth, table.name - (tag.visible ? tag.implicitWidth + named.spacing : 0) - named.spacing)
+                            width: Math.min(implicitWidth, table.name - whose.width - named.spacing - (tag.visible ? tag.implicitWidth + named.spacing : 0) - named.spacing)
                             wrapMode: Text.Wrap
                             text: line.modelData.name
                           }
@@ -1154,17 +1368,8 @@ Panel {
             visible: !!root.page
             width: parent.width
             spacing: Style.space(2)
-            Note {
-              objectName: "usageComplete"
-              visible: text !== ""
-              text: {
-                if (!root.page) return ""
-                var found = Model.complete(root.page, root.scope, root.firstDay, root.lastDay, root.excludeReread), out = []
-                if (found.share !== "") out.push(strings.t("complete.price").arg(found.share))
-                if (found.days) out.push(found.days === 1 ? strings.t("complete.day") : strings.t("complete.days").arg(found.days))
-                return out.join(" · ")
-              }
-            }
+            // Under the totals, or here when Customise has turned those off.
+            Note { objectName: "usageComplete"; visible: text !== "" && !Model.isOn(root.sections, "figures"); text: root.leftOut }
             Repeater {
               model: {
                 var out = []
@@ -1174,7 +1379,6 @@ Panel {
                   if (a.failed) out.push(strings.t("failedAgent").arg(a.name))
                   else if (!a.complete) out.push(strings.t("incomplete").arg(a.name))
                 })
-                if (root.totals && root.totals.unpriced.length) out.push(strings.t("unpriced").arg(root.totals.unpriced.join(", ")))
                 if (root.excludeReread) out.push(strings.t("note.exclude"))
                 out.push(strings.t("note").arg(root.page.pricesReadOn))
                 return out
@@ -1183,7 +1387,7 @@ Panel {
             }
           }
 
-          // ---- Customise: its list, and the button that opens it
+          // ---- Customise: its list, opened by the button at the top
           Column {
             id: list
             visible: root.customising
@@ -1260,14 +1464,19 @@ Panel {
                 }
               }
             }
-            Button { objectName: "usageDefaults"; text: strings.t("customise.defaults"); fontSize: Style.font.bodySmall; onClicked: root.customise(Model.layout("")) }
-          }
-          Button {
-            objectName: "usageCustomise"
-            text: strings.t("customise")
-            fontSize: Style.font.bodySmall
-            selected: root.customising
-            onClicked: root.toggleList()
+            Row {
+              id: listEnd
+              spacing: Style.space(4)
+              Button {
+                objectName: "usageDefaults"
+                hasCursor: root.line === "defaults"
+                onHasCursorChanged: if (hasCursor) keys.reveal(listEnd)
+                text: strings.t("customise.defaults")
+                fontSize: Style.font.bodySmall
+                onClicked: root.customise(Model.layout(""))
+              }
+              Button { objectName: "usageListClose"; text: strings.t("customise.close"); fontSize: Style.font.bodySmall; onClicked: root.toggleList() }
+            }
           }
         }
 
