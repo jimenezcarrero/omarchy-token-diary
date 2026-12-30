@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "id": "jimenezcarrero.agents-usage",
-  "name": "Agents with usage",
+  "name": "Token Diary",
   "version": "1.0.0",
   "author": "jimenezcarrero",
   "license": "MIT",
-  "description": "Omarchy's agents menu, unchanged, with a page of token use and cost at API prices",
+  "description": "Where your coding agents' tokens go. Omarchy's agents menu, with a page of token use by day, model and kind, and cost at API prices",
   "kinds": [
     "bar-widget",
     "service"
@@ -16,7 +16,7 @@
     "service": "LocalModels.qml"
   },
   "barWidget": {
-    "displayName": "Agents",
+    "displayName": "Token Diary",
     "description": "One bar icon and one panel: rate-limit meters with pace, today, the last week, and the all-time model breakdown for every subscription.",
     "category": "AI",
     "aliases": [

@@ -1,4 +1,6 @@
-# Agents with usage
+# Token Diary
+
+**Where your coding agents' tokens go.**
 
 A plugin for the [Omarchy](https://omarchy.org) bar. It is Omarchy's own agents menu with one more button, which opens a page with a year of your coding agents' tokens: by day, by model and by kind, and what they would have cost at the makers' API prices.
 
