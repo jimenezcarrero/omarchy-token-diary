@@ -17,7 +17,7 @@
   },
   "barWidget": {
     "displayName": "Token Diary",
-    "description": "One bar icon and one panel: rate-limit meters with pace, today, the last week, and the all-time model breakdown for every subscription.",
+    "description": "Omarchy's agents menu with one more button. It opens Token Diary: where your coding agents' tokens go.",
     "category": "AI",
     "aliases": [
       "agents",
@@ -110,7 +110,7 @@
         "type": "boolean",
         "label": "Count tokens once a day",
         "defaultValue": false,
-        "description": "While the menu runs, also when the usage page stays closed. Agents delete their old sessions after a time."
+        "description": "While the menu runs, also when the Token Diary page stays closed. Agents delete their old sessions after a time."
       },
       {
         "key": "refreshIntervalSec",

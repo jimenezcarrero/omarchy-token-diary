@@ -4,7 +4,7 @@
 
 A plugin for the [Omarchy](https://omarchy.org) bar. It is Omarchy's own agents menu with one more button, which opens a page with a year of your coding agents' tokens: by day, by model and by kind, and what they would have cost at the makers' API prices.
 
-![The page: totals, kinds of tokens, a year of days and a table of models](preview.png)
+![Token Diary: totals, kinds of tokens, a year of days and a table of models](preview.png)
 
 *Every picture here shows invented data.*
 
@@ -50,7 +50,7 @@ Removing it puts Omarchy's own menu back in the same place. Your saved history s
 
 ## Use
 
-Click the agents icon, then the chart button beside the title. Or bind a key to:
+Click the agents icon, then the Token Diary button: the chart icon, last beside the title. Or bind a key to:
 
 ```bash
 omarchy-shell jimenezcarrero.token-diary toggle
@@ -64,15 +64,15 @@ omarchy-shell jimenezcarrero.token-diary toggle
 | T / A / M / V | time, agent, model, measure |
 | D | choose any first and last day |
 | X | without re-read |
-| S, Shift+S | sort by the next column, turn the order round |
+| S, Shift+S | sort by the next column, reverse the order |
 | B / P | timeline or breakdown, values or share |
-| C | customise the page, or have it count once a day |
+| C | customize the page, or have it count once a day |
 | 0 | reset the filters |
 | R | count again |
 | ? | help: all the keys, and what the words mean |
 | Esc | back |
 
-**Customise,** the middle one of the three buttons at the top right, chooses the sections and columns and their order.
+**Customize,** the middle one of the three buttons at the top right, chooses the sections and columns and their order.
 
 **Count once a day** is also there, and off at first. Agents delete their old sessions, Claude Code after 30 days unless you tell it otherwise, and what was never counted is then lost. With this on, the menu looks once an hour, while the bar runs, whether a day has passed since the last count, and counts then even if you never open the page. If a count fails it tries again some hours later.
 
@@ -101,18 +101,18 @@ Your own prices go in `~/.config/token-diary/prices.json`. They win over the plu
 ## What it reads and saves
 
 - **The count reads** what the agents keep on your computer, with a copy of Omarchy's own collectors: their session files, prompt history and settings. Those of other programs that use the same models, such as OpenCode and pi, count too. That happens in a sandbox: the disk is read-only and there is no internet connection. It counts when the page is opened, when you press R, and once a day if you turn that on.
-- **How sure the figures are:** they are as good as what the agents write down. Where a record doesn't say how long Claude keeps a cache write, the dearer hour is assumed.
+- **How sure the figures are:** they are as good as what the agents write down. Where a record doesn't say how long Claude keeps a cache write, the more expensive hour is assumed.
 - **It saves** days, model names, counts, your time zones, and short hashes of session ids in `~/.local/state/token-diary/`. For Claude Code also one short line for each reply and prompt: its time, model, token counts, and hashes of its ids. Claude Code copies replies into a branched session and deletes old sessions, and with those lines each reply counts once and stays. They take about 1 MB for every 8,000 replies. For pi and Codex, whose branches can hold copies too, a one-way hash of each reply, made from its ids or from its counts and the texts around it, and of its session. Never prompts, answers, file names or project names. The history has no end date: it stays when an agent deletes its old sessions, until you delete it. The page shows the last 12 months.
 - **The count and the page send nothing** anywhere. The menu around them is Omarchy's own and does what it always does, such as asking the providers for your limits.
 
 ## For developers
 
 - `Entry.qml` loads the installed agents menu and adds the button, so Omarchy's own menu isn't copied or changed. `UsagePage.qml` draws the page, `Model.js` does its arithmetic, `bin/usage-scan` counts.
-- `omarchy/` holds the parts of Omarchy 4.6.3 that read the agents' files, unchanged and with their licence. The count uses these and not the installed ones, which Omarchy is rewriting in another language.
+- `omarchy/` holds the parts of Omarchy 4.6.3 that read the agents' files, unchanged and with their license. The count uses these and not the installed ones, which Omarchy is rewriting in another language.
 - `node tests/model-test.js`, `node tests/filter-test.js` and `python3 tests/scan-test.py` are quick and need nothing else.
 - `python3 tests/accuracy/accuracy.py` runs the [accuracy test](tests/accuracy/README.md).
 - `python3 tests/count-test.py` counts invented sessions from start to end, sandbox included. It needs bubblewrap.
 - `python3 tests/compare.py`, after an Omarchy update, reads your agents' files afresh and compares the last six whole days with what Omarchy's own menu saved. A day with less here may be in a form that the copy in `omarchy/` can't read yet. This one does use your own data; it only prints totals, and leaves the saved history alone.
 - `tests/page.sh <folder>` runs the page in a hidden session with invented data and takes pictures. It needs an Omarchy desktop, a checkout of [Omarchy](https://github.com/omacom/omarchy) in `OMARCHY_REPO`, and `grim` and `wtype`. `customise.sh . <folder>`, `real-shell.sh <folder>`, `switch.sh <folder>` and `local-models.sh <folder>` work the same way; the last three run a copy of Omarchy's whole shell. None of them uses your own data or accounts.
 
-Not an official Omarchy plugin. [MIT licence](LICENSE).
+Not an official Omarchy plugin. [MIT license](LICENSE).
