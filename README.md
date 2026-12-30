@@ -31,7 +31,7 @@ The cost is an estimate of what the API would charge, **not what you paid**. Wit
 It needs Omarchy 4.6 or later; it was made and tested on 4.6.3. The page is 800 wide, so it needs a screen at least that wide after scaling, and its texts are in English.
 
 ```bash
-omarchy plugin add https://github.com/jimenezcarrero/omarchy-agents-usage.git --enable
+omarchy plugin add https://github.com/jimenezcarrero/omarchy-token-diary.git --enable
 ```
 
 It uses two programs besides Omarchy's own shell, and installs nothing itself:
