@@ -245,6 +245,21 @@ def tests():
   assert rows(page) == due
   # A request that both OpenCode's and Codex's collectors take for theirs is one, with Codex as it was before.
   h = home(); accuracy.write(h, {**steps[0], "files": accuracy.pi("a", DAY + "T09:00:00Z", ("1", DAY + "T10:00:00Z", 1000, 100), provider="opencode-go", model="glm-5", api="openai-codex-responses")}); assert rows(count(h)) == [(DAY, "codex", "glm-5", 1000, 100, 0, 0)]
+  # Codex's old branches: the prompts copied with the requests aren't new, however they are written down.
+  steps = accuracy.cases()["codex-branch"]; name = lambda id: next(f for f in steps[3 if id == "c3" else 1]["files"] if id in f); lines_of = lambda id: steps[3 if id == "c3" else 1]["files"][name(id)]
+  def codex_home(h, *files): accuracy.write(h, {**steps[0], "files": dict(files)})
+  asked = {"type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "UserMessage", "content": []}}, "timestamp": "2026-12-11T10:55:00Z"}
+  h = home(); accuracy.write(h, steps[0]); assert prompts(count(h)) == 1; accuracy.write(h, steps[1]); assert prompts(count(h)) == 2; both = lines_of("c2"); codex_home(h, (name("c2"), both[:2] + [asked] + both[2:])); assert prompts(count(h)) == 2
+  # An original that was gone before the first count: what its branches share counts once, on the only day there is
+  # for it, and still once when the original comes back.
+  second = accuracy.codex("c4", ("2026-12-11T15:00:00Z", 500, 0, 5), branch=(steps[0]["files"], "2026-12-11T14:00:00Z")); [(fourth, more)] = second.items(); later = [("2026-12-11", "codex", "gpt-6.2-sol", 1150, 59, 410, 0)]
+  h = home(); codex_home(h, (name("c2"), both), (fourth, more)); page = count(h); assert rows(page) == later, rows(page)
+  codex_home(h, (name("c2"), both), (fourth, more), *steps[0]["files"].items()); assert rows(count(h)) == later; codex_home(h, *steps[0]["files"].items()); assert rows(count(h)) == later
+  # A copied long request isn't priced again, and a damaged branch isn't taken for a whole one.
+  dear = accuracy.codex("c1", (DAY + "T10:00:00Z", 300000, 0, 10)); far = accuracy.codex("c2", (DAY + "T12:00:00Z", 1000, 0, 10), branch=(dear, DAY + "T11:00:00Z")); h = home(); codex_home(h, *dear.items(), *far.items())
+  assert cost(count(h)) == round((300000 * 4 + 10 * 15 + 1000 * 2 + 10 * 10) / 1e6, 6)
+  h = home(); state = h / "state"; codex_home(h, *steps[0]["files"].items(), (name("c2"), both)); [plain] = (h / ".codex").rglob("*c2.jsonl"); text = plain.read_bytes(); plain.unlink(); packed = plain.with_name(plain.name + ".zst")
+  packed.write_bytes(zstd.compress(text[:-1000]) + zstd.compress(text[-1000:])[:-9]); assert daily(failing=1) < 660; packed.write_bytes(zstd.compress(text)); tried(7); assert daily() == 650
   # Only in pi's sessions: OpenCode's own database is nobody else's.
   h = home(); step = accuracy.cases()["opencode-plain"][0]; [(sql, stored)] = step["files"].values()
   accuracy.write(h, {**step, "files": {name: (sql, [(s, (*v[:-1], v[-1].replace("{", '{"api": "openai-codex-responses", ', 1) if "message" in s else v[-1])) for s, v in stored]) for name in step["files"]}}); assert len(rows(count(h))) == 2

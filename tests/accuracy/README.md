@@ -50,4 +50,5 @@ Results from other programs are welcome as an issue, with the program's version.
 - **Prompts and sessions:** only tokens are compared.
 - **Cost:** prices change and programs choose them differently.
 - **Requests that no reply shows,** which only appear in Claude Code's running total.
-- **What was deleted before the first count** is gone for any program. That includes the part that a branch shares with its original: an OpenCode or older Codex branch whose original was deleted before the first count, which lacks the part they shared. Days that a version of this plugin from before this test counted twice stay as they are.
+- **What was deleted before the first count.** A program can only count what it finds. OpenCode branches leave out what they share with a deleted original. Older Codex branches still hold it, but dated the day of the branch: this plugin counts it once, on that day.
+- **Days that a version of this plugin from before this test counted twice** stay as they are.

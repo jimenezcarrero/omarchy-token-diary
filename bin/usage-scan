@@ -299,16 +299,16 @@ def scan_agent(agent, saved):
     # models does, leave those to it.
     scan_pi = module.scan_pi_sessions
     module.scan_pi_sessions = lambda pattern, accept: scan_pi(pattern, lambda provider, model, entry: accept(provider, model, entry) and not str(entry.get("api") or "").startswith("openai-codex"))
-  # An older Codex wrote a branch as a copy of the original, all at the time of the branch: the collector gets it without.
-  read_rollout = collectors.read_codex_rollout
+  # The collector gets a Codex session without what it copied from another.
+  read_rollout, copies = collectors.read_codex_rollout, codex_copies(collectors, first, short) if agent in ("codex", "local") else {}
   def on_read_rollout(path, *args, **kwargs):
-    copied = copied_lines(collectors, path)
-    if not copied: return read_rollout(path, *args, **kwargs)
+    if path not in copies: return read_rollout(path, *args, **kwargs)
     with tempfile.NamedTemporaryFile(suffix=".jsonl") as own:
-      own.writelines(codex_lines(collectors, path, copied))
+      own.writelines(codex_lines(collectors, path, copies[path]))
       own.flush()
       record = read_rollout(Path(own.name), *args, **kwargs)
-    return {**record, "session": str(path)} if record["session"] == own.name else record
+    # Without a time the collector takes it for read in part.
+    return record if copies[path]["whole"] else {**record, "mtime": None}
   collectors.read_codex_rollout = on_read_rollout
   if agent in ("codex", "local"):
     rollouts = module.codex_rollouts
@@ -325,7 +325,7 @@ def scan_agent(agent, saved):
       # One entry for each total the collector is about to add, in its order.
       for path, record in records.items():
         if record["provider"] not in ("", module.NATIVE_PROVIDER): continue
-        long = long_requests(collectors, Path(path))
+        long = long_requests(collectors, Path(path), copies.get(Path(path)))
         for day, models in record["days"].items():
           for model, totals in models.items():
             if any(totals[:4]): long_codex.setdefault((record["session"], day, model), []).append(long.get((day, model), [0] * 4))
@@ -348,43 +348,72 @@ def scan_agent(agent, saved):
     "first": first, "counted": dict(sorted(counted.items())), "days": dict(sorted(days.items()))}))
 
 
-def codex_lines(collectors, path, copied=0):
-  """A Codex session's lines, as far as they can be read: a damaged file costs only its own rest. Of its first `copied`
-  ones, those with tokens and prompts are left out."""
+def codex_lines(collectors, path, copies=None):
+  """A Codex session's lines, as far as they can be read: a damaged file costs only its own rest. With what
+  codex_copies() says of it, only those the collector reads, without the copies."""
   try:
     with collectors._codex_open(path) as handle:
-      for n, line in enumerate(handle):
-        if not (0 < n < copied and any(mark in line for mark in (b'"token_count"', b'"token_usage_record"', b'"user_message"', b'"role":"user"', b'"role": "user"'))): yield line
+      if not copies: yield from handle
+      else: yield from (line for n, line in enumerate(handle) if any(mark in line for mark in collectors._CODEX_MARKER_BYTES) and n not in copies["lines"] and not (n < copies["end"] and typed(collectors, line)))
   except collectors._CODEX_READ_ERRORS: return
 
 
-def copied_lines(collectors, path):
-  """How many lines a branched Codex session starts with that are its own first one and a copy of the original. The copy
-  has the original's first line in it, and was written at once: then came a wait for someone, or for the model."""
-  own, before, foreign = None, None, False
-  for n, line in enumerate(codex_lines(collectors, path)):
-    stamp = re.search(rb'"timestamp":\s*"([^"]{1,40})"', line)
-    at = collectors._claude_code_moment(stamp[1].decode("ascii", "replace")) if stamp else None
-    if before is not None and at is not None and at - before > 1: return n if foreign else 0
-    before = before if at is None else at
-    if b'"session_meta"' in line:
-      try: entry = collectors.obj(json.loads(line))
-      except (ValueError, RecursionError): continue
-      if entry.get("type") != "session_meta": continue
-      id = collectors.obj(entry.get("payload")).get("id")
-      if n == 0: own = id
-      elif own and id and id != own: foreign = True
-    elif n == 0: return 0
-  return sys.maxsize if foreign else 0
+def typed(collectors, line):
+  try: return collectors._codex_typed_prompt(collectors.obj(json.loads(line)))
+  except (ValueError, RecursionError): return False
 
 
-def long_requests(collectors, path):
+def codex_events(collectors, path):
+  """The threads a Codex session names, its own first, then {line: what tells its request from any other in them}: the
+  running total after it, which a copy has too. And whether all of it could be read."""
+  obj, threads, events = collectors.obj, [], {}
+  def counts(usage): return [collectors.token_count(obj(usage).get(field)) for field in collectors._CODEX_USAGE_FIELDS]
+  try:
+    with collectors._codex_open(path) as handle:
+      for n, line in enumerate(handle):
+        if not any(mark in line for mark in (b'"session_meta"', b'"token_count"', b'"token_usage_record"')): continue
+        try: entry = obj(json.loads(line))
+        except (ValueError, RecursionError): continue
+        payload = obj(entry.get("payload"))
+        if entry.get("type") == "session_meta":
+          if payload.get("id") and str(payload["id"]) not in threads: threads.append(str(payload["id"]))
+        elif entry.get("type") == "token_usage_record":
+          if any(counts(payload.get("thread_token_usage"))): events[n] = [str(payload.get("response_id") or ""), counts(payload["thread_token_usage"])]
+        else:
+          info = obj((obj(payload.get("payload")) if entry.get("type") == "response_item" else payload or entry).get("info"))
+          if any(counts(info.get("total_token_usage"))): events[n] = [counts(info["total_token_usage"]), counts(info.get("last_token_usage"))]
+  except collectors._CODEX_READ_ERRORS: return threads, events, False
+  return threads, events, True
+
+
+def codex_copies(collectors, first, short):
+  """{file: its copied requests}, for the sessions that have some. An older Codex began a branch with a copy of the original,
+  dated the day of the branch. Each request stays with the session it was first counted in, which `first` remembers;
+  the oldest file goes first, as a branch is younger than its original."""
+  found = {}
+  files = {path for name in ("sessions", "archived_sessions") for path in collectors._codex_rollout_files(collectors.codex_home() / name)}
+  for path in sorted(files, key=lambda path: (path.name, str(path))):
+    threads, events, whole = codex_events(collectors, path)
+    if not threads: continue
+    own, lines, places = short(threads[0]), set(), {}
+    for n, event in events.items():
+      keys = [hashlib.sha256(json.dumps(["codex", thread, event]).encode("utf-8", "surrogatepass")).hexdigest()[:24] for thread in threads]
+      if any(first.get(key, own) != own for key in keys):
+        lines.add(n)
+        # Codex repeats the last total when only the limits changed, maybe long after the copy.
+        places.setdefault(keys[0], n)
+      else: first.update(dict.fromkeys(keys, own))
+    if lines: found[path] = {"lines": lines, "end": max(places.values()), "whole": whole}
+  return found
+
+
+def long_requests(collectors, path, copies=None):
   """{(day, model): the part of a Codex session's tokens spent by requests over their model's long-prompt limit, which its
   collector adds into the day's totals}. Repeated lines are skipped the way read_codex_rollout() does."""
   obj, count = collectors.obj, collectors.token_count
   found, model, before, records, seen = {}, "codex", None, False, set()
   fields = ("input_tokens", "output_tokens", "cached_input_tokens", "cache_write_input_tokens")
-  for raw in codex_lines(collectors, path, copied_lines(collectors, path)):
+  for raw in codex_lines(collectors, path, copies):
     if not any(mark in raw for mark in (b'"token_count"', b'"token_usage_record"', b'"turn_context"', b'"thread_settings_applied"')): continue
     try: entry = obj(json.loads(raw))
     except (ValueError, RecursionError): continue
@@ -511,7 +540,7 @@ def saved_replies():
 
 def saved_history(agent):
   """The saved days. `at` is when they were last counted, `zones` where the computer was since when, and `first` the
-  session that each of pi's and omp's replies was first counted in."""
+  session that each of pi's, omp's and Codex's replies was first counted in."""
   path = STATE / f"{agent}.json"
   if not path.exists(): return {"days": {}, "counted": {}, "complete": True, "at": 0, "zones": [[0, zone()]], "first": {}}
   def tokens(ten): return len(ten) == 10 and all(map(count, ten)) and ten[8] <= ten[3] and ten[9] <= ten[7]

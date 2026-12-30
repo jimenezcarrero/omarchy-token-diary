@@ -40,6 +40,8 @@ def codex(id, *requests, archived=False, packed=False, repeat=False, branch=None
     [original] = copied.values()
     lines = [dict(line, timestamp=began) for line in lines[:1] + original] + lines[1:]
     total = original[-1]["payload"]["info"]["total_token_usage"]["input_tokens"]
+    # A notice of the limits repeats the last total, after the new prompt.
+    lines.append(dict(original[-1], timestamp=requests[0][0]))
   for when, sent, cached, out in requests:
     total += sent
     one = {"last_token_usage": {"input_tokens": sent, "cached_input_tokens": cached, "output_tokens": out}, "total_token_usage": {"input_tokens": total}}
@@ -111,9 +113,9 @@ def cases(first=FIRST):
   # Only ever seen compressed, so nothing saved before can stand in for reading it.
   out["codex-compressed"] = [home(codex("c1", *usual, packed=True, **kept))]
 
-  # A branch made the day after holds a copy of the original, dated that day. Then a branch of the branch; and the
-  # original and the first branch go.
-  a = codex("c1", *usual[:1]); b = codex("c2", (t("12:00:00", 2), 60, 10, 4), branch=(a, t("11:55:00", 2))); c = codex("c3", (t("13:00:00", 2), 8, 0, 1), branch=(b, t("12:55:00", 2)))
+  # A branch made the day after holds a copy of the original, dated that day. Then a branch of the branch, answered at
+  # once; and the original and the first branch go.
+  a = codex("c1", *usual[:1]); b = codex("c2", (t("12:00:00", 2), 60, 10, 4), branch=(a, t("11:55:00", 2))); c = codex("c3", (t("13:00:00", 2), 8, 0, 1), branch=(b, t("13:00:00", 2)))
   out["codex-branch"] = [home(a), home(a, b), home(b), home(b, c), home(c)]
 
   out["gemini-plain"] = [home(gemini("g1", (t("10:00:00"), 100, 10), (t("10:05:00"), 200, 20)), gemini("g2", (t("10:00:00"), 100, 10)))]
