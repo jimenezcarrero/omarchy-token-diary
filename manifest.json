@@ -24,6 +24,7 @@
       "model-usage"
     ],
     "allowMultiple": false,
+    "defaultSection": "right",
     "defaults": {
       "providers": {
         "claude": {

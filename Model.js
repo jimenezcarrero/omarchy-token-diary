@@ -105,6 +105,11 @@ function shade(cells) {
   return cells
 }
 
+function shadeApart(cells, rows) {
+  [true, false].forEach(function(local) { shade(cells.filter(function(cell) { return rows[cell.row].local === local })) })
+  return cells
+}
+
 // A model's number in one column: null for a price that isn't known, and for a column without numbers.
 function figure(m, what) {
   if (what === "tokens") return sum(m.tokens)
@@ -172,11 +177,12 @@ function spans(page, range, from) {
   return { start: start, columns: columns, columnOf: columnOf, weekly: weekly }
 }
 
-// One row per model, the newest first unless told otherwise, and a square for each column of `spans`.
-function modelGrid(page, agent, metric, range, from, by, ascending) {
+// One row per model, the newest first unless told otherwise, and a square for each column of `spans`. By cost, what
+// local models saved shows only with nothing else, or with one of them as the chosen `model`, in shades of its own.
+function modelGrid(page, agent, metric, range, from, by, ascending, model) {
   var span = spans(page, range, from), columns = span.columns, columnOf = span.columnOf, first = page.today
   page.rows.forEach(function(row) { if (row[0] < first) first = row[0] })
-  var scope = { agent: agent, model: "" }, localOnly = isLocalOnly(page, scope), byId = {}
+  var scope = { agent: agent, model: "" }, localOnly = isLocalOnly(page, { agent: agent, model: model || "" }), byId = {}
   summary(page, scope, span.start, page.today, metric).models.forEach(function(m) { byId[m.id] = m })
   var rows = order(page, agent, range, from, by || "first", !!ascending).map(function(id) { var m = byId[id]; return { id: id, name: m.name, local: m.local, since: m.since } })
   var rowOf = {}, cells = []
@@ -188,7 +194,7 @@ function modelGrid(page, agent, metric, range, from, by, ascending) {
     cell.value += amount(row, metric, localOnly)
     cell.state = "other"
   })
-  return { rows: rows, columns: columns, weekly: span.weekly, cells: shade(cells) }
+  return { rows: rows, columns: columns, weekly: span.weekly, cells: metric === "cost" ? shadeApart(cells, rows) : shade(cells) }
 }
 
 // One bar per column: `value` is everything of the agent, whatever the model, and `part` what the chosen model has
@@ -416,6 +422,9 @@ function quiet(ink, plain, tint) {
   while (part < 0.95 && contrast(mix(back, part), back) < 4.5) part += 0.01
   return part
 }
+
+// The first few of a list of names, and how many more there are, as [names, more].
+function few(names) { return names.length > 4 ? [names.slice(0, 3).join(", "), names.length - 3] : [names.join(", "), 0] }
 
 function count(n) { return String(n).replace(/\B(?=(\d{3})+$)/g, ",") }
 

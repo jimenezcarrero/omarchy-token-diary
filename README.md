@@ -22,7 +22,7 @@ The cost is an estimate of what the API would charge, **not what you paid**. Wit
 
 ## Install
 
-It needs Omarchy 4.6 or later; it was made and tested on 4.6.3.
+It needs Omarchy 4.6 or later; it was made and tested on 4.6.3. The page is 800 wide, so it needs a screen at least that wide after scaling, and its texts are in English.
 
 ```bash
 omarchy plugin add https://github.com/jimenezcarrero/omarchy-agents-usage.git --enable
@@ -40,7 +40,7 @@ omarchy plugin update jimenezcarrero.agents-usage
 omarchy plugin remove jimenezcarrero.agents-usage
 ```
 
-Removing it puts Omarchy's own menu back. Your saved history stays in `~/.local/state/agents-usage/`; delete that folder if you don't want it.
+Removing it puts Omarchy's own menu back in the same place. Your saved history stays in `~/.local/state/agents-usage/`, and any prices of your own in `~/.config/agents-usage/`; delete those folders if you don't want them.
 
 ## Use
 
@@ -85,20 +85,22 @@ Your own prices go in `~/.config/agents-usage/prices.json`. They win over the pl
 }
 ```
 
-- An entry replaces the plugin's whole entry for that model, so give `input`, `output` and `read`, and `write` if it has one. An incomplete entry is left out.
+- An entry replaces the plugin's whole entry for that model, so give `input`, `output` and `read`, and `write` if it has one. For Claude `write` is the price of keeping it an hour, and `write5` that of five minutes. An incomplete entry is left out.
 - `eur_per_usd` shows euros instead of dollars.
 - `local` prices a local model by its Omarchy recipe name. `as` is the model whose price it takes; `exact` is `false` for a fine-tune of it.
 
 ## What it reads and saves
 
-- **The count reads** the session files the agents keep on your computer, with Omarchy's own collectors. That happens in a sandbox: the disk is read-only and there is no network. It counts only when the page is opened, or when you press R.
-- **It saves** days, model names, counts and short hashes of session ids in `~/.local/state/agents-usage/`. Never prompts, answers, file names or project names. The history stays when an agent deletes its old sessions.
+- **The count reads** what the agents keep on your computer, with Omarchy's own collectors: their session files, prompt history and settings. Those of other programs that use the same models, such as OpenCode and pi, count too. That happens in a sandbox: the disk is read-only and there is no internet connection. It counts only when the page is opened, or when you press R.
+- **How sure the figures are:** they are as good as what the agents write down. Where a record doesn't say how long Claude keeps a cache write, the dearer hour is assumed.
+- **It saves** days, model names, counts, your time zone, and short hashes of session and reply ids in `~/.local/state/agents-usage/`. Never prompts, answers, file names or project names. The history has no end date: it stays when an agent deletes its old sessions, until you delete it. The page shows the last 12 months.
 - **The count and the page send nothing** anywhere. The menu around them is Omarchy's own and does what it always does, such as asking the providers for your limits.
 
 ## For developers
 
 - `Entry.qml` loads the installed agents menu and adds the button, so Omarchy's own files aren't copied or changed. `UsagePage.qml` draws the page, `Model.js` does its arithmetic, `bin/usage-scan` counts.
 - `node tests/model-test.js`, `node tests/filter-test.js` and `python3 tests/scan-test.py` are quick and need nothing else.
-- `tests/page.sh <folder>` runs the page in a hidden session with invented data and takes pictures. It needs a checkout of [Omarchy](https://github.com/omacom/omarchy) in `OMARCHY_REPO`. `customise.sh`, `real-shell.sh`, `switch.sh` and `local-models.sh` work the same way; the last three run a copy of Omarchy's whole shell.
+- `python3 tests/count-test.py` counts invented sessions from start to end, sandbox included. It needs bubblewrap and Omarchy's collectors.
+- `tests/page.sh <folder>` runs the page in a hidden session with invented data and takes pictures. It needs an Omarchy desktop, a checkout of [Omarchy](https://github.com/omacom/omarchy) in `OMARCHY_REPO`, and `grim` and `wtype`. `customise.sh . <folder>`, `real-shell.sh <folder>`, `switch.sh <folder>` and `local-models.sh <folder>` work the same way; the last three run a copy of Omarchy's whole shell. None of them uses your own data or accounts.
 
 Not an official Omarchy plugin. [MIT licence](LICENSE).

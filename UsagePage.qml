@@ -21,6 +21,8 @@ Panel {
   readonly property string scanner: String(Qt.resolvedUrl("bin/usage-scan")).replace(/^file:\/\//, "")
   property var page: null
   property bool failed: false
+  // Without bubblewrap nothing is counted.
+  readonly property bool boxless: !!page && page.sandbox === false
   // When the last count that worked ended, since the shell started.
   property string countedAt: ""
   property string agent: ""
@@ -88,7 +90,7 @@ Panel {
   readonly property var scope: ({ agent: agent, model: model })
   readonly property string firstDay: page ? (from || Model.rangeStart(page.today, range)) : ""
   readonly property string lastDay: page ? (to || page.today) : ""
-  readonly property var grid: counted && byModel ? Model.modelGrid(counted, agent, metric, range, from, sortBy, ascending) : null
+  readonly property var grid: counted && byModel ? Model.modelGrid(counted, agent, metric, range, from, sortBy, ascending, model) : null
   readonly property var bars: counted && view === "trend" ? Model.trend(counted, scope, metric, range, from) : null
   // Trend stacks the agents where it shows all of them, and not one model's part.
   readonly property var stacked: bars && agent === "" && model === "" ? Model.families(bars.cells) : []
@@ -122,11 +124,15 @@ Panel {
   readonly property color plot: Model.contrast(Commons.Color.accent, Commons.Color.popups.background) < 3 ? ink : Commons.Color.accent
   // Prompts whose tokens are gone: then no tokens is unknown, not zero.
   readonly property var complete: page ? Model.complete(page, scope, firstDay, lastDay, excludeReread) : null
+  readonly property string unpriced: {
+    var few = Model.few(totals ? totals.unpriced : [])
+    return few[1] ? strings.t("more.names").arg(few[0]).arg(few[1]) : few[0]
+  }
   // What the totals leave out.
   readonly property string leftOut: {
     if (!complete || !totals) return ""
     var out = []
-    if (complete.share !== "") out.push(totals.unpriced.length && complete.share !== "100%" ? strings.t("complete.priceNot").arg(complete.share).arg(totals.unpriced.join(", ")) : strings.t("complete.price").arg(complete.share))
+    if (complete.share !== "") out.push(totals.unpriced.length && complete.share !== "100%" ? strings.t("complete.priceNot").arg(complete.share).arg(unpriced) : strings.t("complete.price").arg(complete.share))
     if (complete.days) {
       var gone = complete.days === 1 ? strings.t("complete.day") : strings.t("complete.days").arg(complete.days)
       out.push(model === "" ? gone : strings.t("complete.whose").arg(agentName(model.split("/")[0])).arg(gone))
@@ -250,7 +256,7 @@ Panel {
     command: [root.scanner]
     stdout: StdioCollector { onStreamFinished: {
         root.failed = !root.take(text)
-        if (!root.failed) root.countedAt = new Date().toLocaleTimeString(Qt.locale(Commons.I18n.formatLocale), Locale.ShortFormat)
+        if (!root.failed && !root.boxless) root.countedAt = new Date().toLocaleTimeString(Qt.locale(Commons.I18n.formatLocale), Locale.ShortFormat)
       }
     }
   }
@@ -448,6 +454,9 @@ Panel {
       id: keys
       anchors.fill: parent
       implicitHeight: flick.contentHeight
+      // The page is in English: turned round, its rows would lie over each other.
+      LayoutMirroring.enabled: false
+      LayoutMirroring.childrenInherit: true
       // For the page's own properties, which can't see into the panel.
       readonly property bool kindsFit: calendar.kindsFit
 
@@ -619,8 +628,8 @@ Panel {
                 objectName: "usageCount"
                 iconText: "󰑐"
                 iconSpinning: scan.running
-                foreground: root.failed ? Commons.Color.urgent : root.ink
-                tooltipText: scan.running ? strings.t("counting") : root.failed ? strings.t(root.page ? "failed" : "broken") : root.countedAt === "" ? strings.t("count") : strings.t("counted").arg(root.countedAt)
+                foreground: root.failed || root.boxless ? Commons.Color.urgent : root.ink
+                tooltipText: scan.running ? strings.t("counting") : root.boxless ? strings.t("noSandbox") : root.failed ? strings.t(root.page ? "failed" : "broken") : root.countedAt === "" ? strings.t("count") : strings.t("counted").arg(root.countedAt)
                 onClicked: root.refresh()
               }
               Act { objectName: "usageCustomise"; iconText: "󰘮"; selected: root.customising; tooltipText: strings.t("customise"); onClicked: root.toggleList() }
@@ -1189,7 +1198,8 @@ Panel {
                 // A column's whole, and what the chosen model has of it.
                 function whole(value) { return root.metric === "cost" && root.localOnly ? strings.t("model.saved").arg(root.shown(value)) : root.shown(value) }
                 function told(cell) {
-                  if (!root.bars) return root.shown(cell.value)
+                  if (root.grid) return root.metric === "cost" && root.grid.rows[cell.row].local ? strings.t("model.saved").arg(root.shown(cell.value)) : root.shown(cell.value)
+                  if (!root.bars) return whole(cell.value)
                   if (root.stacked.length) return whole(cell.value) + "   " + root.stacked.filter(function(id) { return cell.by[id] > 0 }).map(function(id) { return root.agentName(id) + " " + root.shown(cell.by[id]) }).join(" · ")
                   if (root.model === "") return whole(cell.value)
                   if (cell.part === null && !cell.value) return strings.t("model.unknown")
@@ -1384,9 +1394,10 @@ Panel {
                 var out = []
                 if (!root.page) return out
                 if (root.failed) out.push(strings.t("failed"))
+                if (root.boxless) out.push(strings.t("noSandbox"))
                 root.page.agents.forEach(function(a) {
-                  if (a.failed) out.push(strings.t("failedAgent").arg(a.name))
-                  else if (!a.complete) out.push(strings.t("incomplete").arg(a.name))
+                  if (a.failed && !root.boxless) out.push(strings.t("failedAgent").arg(a.name))
+                  else if (!a.failed && !a.complete) out.push(strings.t("incomplete").arg(a.name))
                 })
                 if (root.excludeReread) out.push(strings.t("note.exclude"))
                 out.push(strings.t("note").arg(root.page.pricesReadOn))

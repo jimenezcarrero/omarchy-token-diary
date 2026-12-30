@@ -140,5 +140,7 @@
   "help.month": "choose its month, or its last one",
   "help.week.key": "W",
   "help.week": "choose its week, or its last one",
-  "complete.whose": "%1: %2"
+  "complete.whose": "%1: %2",
+  "noSandbox": "Nothing new is counted: bubblewrap is missing. To install it: omarchy pkg add bubblewrap",
+  "more.names": "%1 and %2 more"
 }

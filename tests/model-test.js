@@ -83,6 +83,11 @@ for (const [ink, back] of [["4c4f69", "eff1f5"], ["575279", "faf4ed"], ["dcd7ba"
   const part = M.quiet(ink, back, 0.07), tile = mix(back, 0.07)
   same(part < 0.95 && M.contrast(mix(tile, part), tile) >= 4.5 && M.contrast(mix(back, part), back) >= 4.5, true)
 }
+// A chosen local model's savings show among the models too, in shades of their own; without it they are left out.
+const mix = { today: "2026-12-30", models: {}, activity: [], rows: [["2026-12-29", "local", "s", [9, 0, 0, 0], [0.5, 0, 0, 0], [0, 0, 0, 0]], ["2026-12-30", "local", "s", [9, 0, 0, 0], [1, 0, 0, 0], [0, 0, 0, 0]], ["2026-12-30", "claude", "c", [9, 0, 0, 0], [800, 0, 0, 0], [0, 0, 0, 0]]] }
+const shown = model => { const g = M.modelGrid(mix, "", "cost", "7", "", "name", true, model); return g.cells.filter(c => g.rows[c.row].local && c.state !== "idle" && c.state !== "none").map(c => [c.state, c.value, c.level > 0]) }
+exact([shown("local/s"), shown("claude/c")], [[["used", 0.5, false], ["used", 1, true]], [["other", 0, false], ["other", 0, false]]])
+exact([M.few(["a", "b", "c", "d"]), M.few(["a", "b", "c", "d", "e"])], [["a, b, c, d", 0], ["a, b, c", 2]])
 exact([7, 999, 2692, 1234567].map(M.count), ["7", "999", "2,692", "1,234,567"])
 // Trend: the whole of the agent, the chosen model's part of it, and why a column is empty.
 const bar = (scope, metric, range, from) => M.trend(page, scope, metric, range, from || "").cells
