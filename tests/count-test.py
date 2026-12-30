@@ -100,6 +100,29 @@ def tests():
   h = home(); side = [one[1], {**one[1], "requestId": "other", "uuid": "side", "isSidechain": True}]; claude(h, "a", one[:1] + side); assert sum(r[3] for r in rows(count(h))) == 1000
   claude(h, "b", [dict(e, sessionId="b") for e in side]); (h / ".claude/projects/p/a.jsonl").unlink(); assert sum(r[3] for r in rows(count(h))) == 1000
   h = home(); claude(h, "a", one); count(h); claude(h, "b", [dict(e, sessionId="b") for e in side]); assert sum(r[3] for r in rows(count(h))) == 1000
+  # A name that only the running total had goes when its reply comes, and one a reply lacked is replaced.
+  def named(entry, model): return {**entry, "message": {**entry["message"], "model": model}}
+  h = home(); claude(h, "a", [named(one[1], "claude-haiku-4-5-20251001")] + [{**e, **({"modelUsage": {"claude-haiku-4-5": {"inputTokens": 1400}}} if "startTime" in e else {})} for e in running("a", 0, DAY + "T11:00:00Z")]); assert sum(r[3] for r in rows(count(h))) == 1400
+  claude(h, "sub", [named(reply("a", "s", (400, 0, 0, 0)), "claude-haiku-4-5-20251001")]); assert sum(r[3] for r in rows(count(h))) == 1400
+  h = home(); claude(h, "a", [named(reply("a", "1", (1000, 1, 0, 0)), None)]); count(h); claude(h, "a", [reply("a", "1", (1000, 10, 0, 0))], "a"); assert rows(count(h)) == [(DAY, "claude", OPUS, 1000, 10, 0, 0)]
+
+  # Another provider later doesn't take over what was done before, nor the other way round.
+  h = home(); claude(h, "a", [named(one[1], "my-model"), one[0]]); expected = [(DAY, "local", "my-model", 1000, 0, 0, 0)]
+  def sent_to(url): (h / ".claude/settings.json").write_text(json.dumps({"env": {"ANTHROPIC_BASE_URL": url}}))
+  sent_to("http://localhost:8080"); assert rows(count(h)) == expected
+  sent_to(""); assert rows(count(h)) == expected; claude(h, "a", [reply("a", "2", (5, 0, 0, 0))], "a"); expected.insert(0, (DAY, "claude", OPUS, 5, 0, 0, 0)); assert rows(count(h)) == expected
+  sent_to("https://api.kimi.com/coding"); claude(h, "a", [reply("a", "3", (7, 0, 0, 0))], "a"); assert rows(count(h)) == expected; sent_to(""); assert rows(count(h)) == expected
+
+  # Whichever of a session and its branch is seen first, both were in use on the day of what they share.
+  later = reply("b", "2", (30, 0, 0, 0), "2026-12-11T10:00:00Z")
+  for shared, first in ((one[:1], "a"), (one[:1], "b"), (one[1:], "a"), (one[1:], "b")):
+    h = home(); files = {"a": shared, "b": [dict(e, sessionId="b") for e in shared] + [later]}
+    claude(h, first, files.pop(first)); count(h); [claude(h, name, entries) for name, entries in files.items()]; page = count(h); assert [len(a[3]) for a in page["activity"]] == [2, 1] and sessions(page) == 2 and prompts(page) == (shared == one[:1])
+
+  # A command isn't a prompt, also when its output comes after the count.
+  h = home(); claude(h, "a", one + [{**prompt("a", "c"), "message": {"role": "user", "content": "<command-name>/model</command-name>"}}]); before = prompts(count(h))
+  claude(h, "a", [{"type": "user", "sessionId": "a", "uuid": "o", "parentUuid": "c", "timestamp": DAY + "T10:00:01Z", "message": {"role": "user", "content": "<local-command-stdout>Set model</local-command-stdout>"}}], "a"); assert (before, prompts(count(h))) == (2, 1), before
+
   # Many requests together aren't one long request.
   h = home(); claude(h, "a", [reply("a", "1", (1, 0, 0, 0))] + [{**running("a", 0, DAY + "T11:00:00Z")[0]}, {**running("a", 0, "")[1], "modelUsage": {"claude-haiku-5-5": {"inputTokens": 1000000}}}]); assert cost(count(h)) == round(0.1 + 4 / 1e6, 6)
 

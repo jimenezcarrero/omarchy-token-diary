@@ -24,10 +24,11 @@ assert scan.merge({"d0": {"a": one(1)}}, {"days": {}, "counted": {}}) == {"d0": 
 assert merged(dict(a=one(0, 3, typed=True)), a=one(0, 2, typed=True)) == {"a": one(0, 3, typed=True)}
 assert merged(dict(a=one(0, 3, typed=True), b=one(5)), {"d1": {}}) == {"b": one(5)}
 
-# What is counted again replaces what was, except for models that now go elsewhere.
-old = {"d1": {"a": {"models": {"m": ten(5), "gone": ten(7)}, "prompts": 1}, "b": one(9, 2, "gone")}}
-assert scan.recounted(old, {"counted": {"d1": {"a": one(4)}}}) == {"d1": {"a": {"models": {"m": ten(4), "gone": ten(7)}, "prompts": 1}, "b": one(9, 2, "gone")}}
-assert scan.recounted(old, {"counted": {}}) == old
+# What Claude Code's days were counted from can't go missing: a new count would lose what its deleted sessions had.
+scan.STATE.joinpath("claude.json").write_text(json.dumps({"version": 2, "complete": True, "at": 0, "zones": [[0, ""]], "days": {}, "counted": {"2026-12-10": {"a": one(1)}}}))
+try: scan.saved_replies(); assert False
+except ValueError: scan.STATE.joinpath("claude.json").unlink()
+assert scan.saved_replies() == scan.KEPT
 
 # Every price in the list is whole, and none is missing for long requests only.
 listed = json.loads((scan.HERE / "prices.json").read_text())
@@ -80,9 +81,9 @@ wrong = [held({**fine, "models": {"m": t}}) for t in ([1] * 8, [-1] + [0] * 9, [
 wrong += [held({**fine, "prompts": True}), held({"prompts": 1}), held({**fine, "quiet": 1}), held(fine, "20261210"), held(fine, zones=[]), held(fine, zones=[["0", ""]]), held(fine, at=None), held(fine, days=[]), held(fine).replace("[1, 1", "[1e400, 1"), "[]", "{"]
 assert not refused("codex.json", lambda: scan.saved_history("codex"), held(fine)) and all(refused("codex.json", lambda: scan.saved_history("codex"), text) for text in wrong)
 reply = ["m", "2026-12-10", 1, 1, 1, 5, 5, 1.5, "x", False, ["a"]]
-def kept(**more): return json.dumps({"version": 2, "replies": {"r": reply}, "prompts": {"p": ["2026-12-10", "a", None]}, "totals": {"t": ["s", "a", "2026-12-10", None, {"m": [1, 0, 0, 0]}]}, **more})
+def kept(**more): return json.dumps({"version": 2, "replies": {"r": reply}, "prompts": {"p": ["2026-12-10", None, ["a"]]}, "totals": {"t": ["s", "a", "2026-12-10", None, {"m": [1, 0, 0, 0]}]}, **more})
 wrong = [kept(replies={"r": reply[:i] + [bad] + reply[i + 1:]}) for i, bad in ((0, 1), (1, "x"), (2, -1), (3, 1.5), (6, 6), (7, "now"), (8, None), (9, 0), (10, "oops"), (10, []))]
-wrong += [kept(replies=[]), kept(replies={"r": []}), kept(prompts={"p": ["2026-12-10", 1, None]}), kept(totals={"t": ["s", "a", "2026-12-10", None, {"m": [1]}]}), kept().replace("1.5", "NaN"), kept().replace("1.5", "1e999")]
+wrong += [kept(replies=[]), kept(replies={"r": []}), kept(prompts={"p": ["2026-12-10", None, "a"]}), kept(totals={"t": ["s", "a", "2026-12-10", None, {"m": [1]}]}), kept().replace("1.5", "NaN"), kept().replace("1.5", "1e999")]
 assert not refused("replies.json", scan.saved_replies, kept()) and [text for text in wrong if not refused("replies.json", scan.saved_replies, text)] == []
 
 price = {"input": 1, "output": 10, "read": 0.1, "write": 2, "long": {"input": 2, "output": 15, "read": 0.2, "write": 4}}
