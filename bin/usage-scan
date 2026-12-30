@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Token history per day and model for the Usage page, from Omarchy's own collectors.
+"""Token history per day and model for the Usage page, with Omarchy's own collectors.
 
   usage-scan              scan every agent, update the saved history, print the page's data
   usage-scan --saved      print the page's data from the saved history, without scanning
@@ -11,8 +11,9 @@ sessions, replies and prompts, so each counts once. The collectors' own cache is
 import datetime, fcntl, hashlib, importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
-ROOT = os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy"
 HERE = Path(__file__).resolve().parent.parent
+# Omarchy's collectors, as they were in 4.6.3: see the README there.
+ROOT = str(HERE / "omarchy")
 STATE = Path(os.environ.get("USAGE_STATE") or Path.home() / ".local/state/agents-usage")
 AGENTS = {"claude": "Claude", "codex": "Codex", "agy": "Gemini", "local": "Local"}
 PRICES = json.loads((HERE / "prices.json").read_text())
@@ -482,7 +483,7 @@ def sandboxed(agent):
   # A link can't be mounted on, but what it leads to can.
   layer = [part for folder in folders if folder.is_dir() for part in ("--overlay-src", str(folder.resolve()), "--tmp-overlay", str(folder.resolve()))]
   return ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--ro-bind", str(HERE), str(HERE),
-    *layer, "--unshare-net", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--new-session", "--setenv", "XDG_CACHE_HOME", "/tmp/cache", "--setenv", "USAGE_SANDBOX", "1",
+    *layer, "--unshare-net", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--new-session", "--setenv", "XDG_CACHE_HOME", "/tmp/cache", "--setenv", "USAGE_SANDBOX", "1", "--setenv", "OMARCHY_PATH", ROOT,
     "/usr/bin/python3", str(Path(__file__).resolve()), "--agent", agent]
 
 

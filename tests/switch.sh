@@ -5,7 +5,7 @@
 set -eu
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); out=$(realpath -m "$1"); plugin=${PLUGIN:-$here}
 work=$(mktemp -d "${TMPDIR:-/tmp}/usage-switch.XXXX"); home=$work/home; mkdir -p "$out"; rm -f "$out"/{first,second}.log "$out/steps"; mkdir -p "$home/.config/omarchy/plugins"; trap 'rm -rf -- "$work"' EXIT
-python3 "$here/tests/sample.py" "$home/.local/state/agents-usage"; mkdir "$work/plugin"; cp -r "$plugin"/{bin,i18n,*.qml,*.js,*.json} "$work/plugin/"
+python3 "$here/tests/sample.py" "$home/.local/state/agents-usage"; mkdir "$work/plugin"; cp -r "$plugin"/{bin,i18n,omarchy,*.qml,*.js,*.json} "$work/plugin/"
 python3 "$here/tests/home.py" "$home"
 echo '{"version":1,"bar":{"layout":{"left":[],"center":[{"id":"omarchy.clock"}],"right":[{"id":"omarchy.agents"}]}},"plugins":[]}' >"$home/.config/omarchy/shell.json"
 cat >"$work/inner.sh" <<'I'

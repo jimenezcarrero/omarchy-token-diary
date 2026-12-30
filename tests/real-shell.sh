@@ -5,7 +5,7 @@
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); out=$(realpath -m "$1"); theme=${2:-}
 work=$(mktemp -d "${TMPDIR:-/tmp}/usage-real.XXXX"); home=$work/home; mkdir -p "$out" "$home/.config/omarchy/plugins"; shots=(1-menu 2-hover 3-one-day 4-after-esc 4b-keys 5-back-in-menu 7-models-keys 7b-down 8-model-and-day 8b-pagedown 6-closed); for shot in "${shots[@]}"; do rm -f "$out/$shot.png"; done; trap 'rm -rf -- "$work"' EXIT
-p="$home/.config/omarchy/plugins/jimenezcarrero.agents-usage"; mkdir -p "$p"; cp -r "$here"/{bin,i18n,*.qml,*.js,*.json} "$p/"
+p="$home/.config/omarchy/plugins/jimenezcarrero.agents-usage"; mkdir -p "$p"; cp -r "$here"/{bin,i18n,omarchy,*.qml,*.js,*.json} "$p/"
 python3 "$here/tests/sample.py" "$home/.local/state/agents-usage"
 python3 "$here/tests/home.py" "$home" "$theme"
 echo '{"version":1,"bar":{"layout":{"left":[],"center":[{"id":"omarchy.clock"}],"right":[{"id":"jimenezcarrero.agents-usage"}]}},"plugins":[]}' >"$home/.config/omarchy/shell.json"

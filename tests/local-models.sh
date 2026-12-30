@@ -7,7 +7,7 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); out=$(realpath -m "
 one() {
   local id=$1 work home; work=$all/$id; home=$work/home; rm -f "$out/$id".*
   mkdir -p "$home/.config/omarchy/plugins" "$work/bin"
-  p="$home/.config/omarchy/plugins/jimenezcarrero.agents-usage"; mkdir -p "$p"; cp -r "$here"/{bin,i18n,*.qml,*.js,*.json} "$p/"; python3 "$here/tests/sample.py" "$home/.local/state/agents-usage"
+  p="$home/.config/omarchy/plugins/jimenezcarrero.agents-usage"; mkdir -p "$p"; cp -r "$here"/{bin,i18n,omarchy,*.qml,*.js,*.json} "$p/"; python3 "$here/tests/sample.py" "$home/.local/state/agents-usage"
   python3 "$here/tests/home.py" "$home"
   for name in omarchy-models omarchy-models-launchers omarchy-notification-send; do printf '#!/bin/bash\necho "%s $*" >>"$OUT/$ID.calls"\n' $name >"$work/bin/$name"; done; chmod +x "$work"/bin/*
   echo '{"version":1,"bar":{"layout":{"left":[],"center":[{"id":"omarchy.clock"}],"right":[{"id":"'$id'"}]}},"plugins":[]}' >"$home/.config/omarchy/shell.json"

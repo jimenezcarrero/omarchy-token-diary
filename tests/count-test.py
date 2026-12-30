@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Counts invented sessions with the real script, from the agents' files to the page's rows: sandbox, collectors, saved
-history and prices. Each home is thrown away. Needs bubblewrap and Omarchy's collectors."""
+history and prices. Each home is thrown away. Needs bubblewrap."""
 import datetime, importlib.machinery, importlib.util, json, os, pathlib, shutil, sqlite3, stat, subprocess, sys, tempfile
 from compression import zstd
 sys.dont_write_bytecode = True
@@ -14,7 +14,7 @@ def home():
   (base / str(homes)).mkdir(); return base / str(homes)
 
 def count(home, *args, zone="Europe/Madrid", **more):
-  env = {"HOME": str(home), "USAGE_STATE": str(home / "state"), "PATH": "/usr/bin:/bin", "TZ": zone, "LANG": "C.UTF-8", "OMARCHY_PATH": os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy", **more}
+  env = {"HOME": str(home), "USAGE_STATE": str(home / "state"), "PATH": "/usr/bin:/bin", "TZ": zone, "LANG": "C.UTF-8", "OMARCHY_PATH": "/nowhere", **more}
   done = subprocess.run([script, *args], env=env, capture_output=True, text=True); assert done.returncode == 0, done.stderr
   return json.loads(done.stdout)
 
