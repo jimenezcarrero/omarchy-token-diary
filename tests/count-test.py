@@ -255,6 +255,13 @@ def tests():
   second = accuracy.codex("c4", ("2026-12-11T15:00:00Z", 500, 0, 5), branch=(steps[0]["files"], "2026-12-11T14:00:00Z")); [(fourth, more)] = second.items(); later = [("2026-12-11", "codex", "gpt-6.2-sol", 1150, 59, 410, 0)]
   h = home(); codex_home(h, (name("c2"), both), (fourth, more)); page = count(h); assert rows(page) == later, rows(page)
   codex_home(h, (name("c2"), both), (fourth, more), *steps[0]["files"].items()); assert rows(count(h)) == later; codex_home(h, *steps[0]["files"].items()); assert rows(count(h)) == later
+  # The same without the running total, and where the original's time can't be read but the copy's can.
+  bare = lambda lines: [{**e, "payload": {**e["payload"], "info": {**e["payload"]["info"], "total_token_usage": None}}} if e["payload"].get("type") == "token_count" else e for e in lines]
+  notice = next(n for n in range(len(both) - 1, 0, -1) if both[n]["payload"].get("type") == "token_count" and n < len(both) - 1); [(first_name, original)] = steps[0]["files"].items()
+  h = home(); codex_home(h, (first_name, bare(original)), (name("c2"), bare(both[:notice] + both[notice + 1:]))); assert rows(count(h)) == [(DAY, "codex", "gpt-6.2-sol", 600, 50, 400, 0), ("2026-12-11", "codex", "gpt-6.2-sol", 50, 4, 10, 0)]
+  h = home(); codex_home(h, (first_name, [{**e, "timestamp": "never"} for e in original]), (name("c2"), both)); assert sum(r[3] for r in rows(count(h))) == 650
+  # Without the original nobody can tell whose its requests were: the page says that something is missing.
+  h = home(); foreign = [{**e, "payload": {**e["payload"], "model_provider": "ollama"}} if n == 1 else e for n, e in enumerate(both)]; codex_home(h, (name("c2"), foreign)); assert [a["complete"] for a in count(h)["agents"] if a["id"] == "codex"] == [False]
   # A copied long request isn't priced again, and a damaged branch isn't taken for a whole one.
   dear = accuracy.codex("c1", (DAY + "T10:00:00Z", 300000, 0, 10)); far = accuracy.codex("c2", (DAY + "T12:00:00Z", 1000, 0, 10), branch=(dear, DAY + "T11:00:00Z")); h = home(); codex_home(h, *dear.items(), *far.items())
   assert cost(count(h)) == round((300000 * 4 + 10 * 15 + 1000 * 2 + 10 * 10) / 1e6, 6)

@@ -44,6 +44,9 @@ codex-branch,4,2026-12-10,codex,gpt-6.2-sol,600,50,400,0
 codex-branch,4,2026-12-11,codex,gpt-6.2-sol,58,5,10,0
 codex-branch,5,2026-12-10,codex,gpt-6.2-sol,600,50,400,0
 codex-branch,5,2026-12-11,codex,gpt-6.2-sol,58,5,10,0
+codex-branches,1,2026-12-10,codex,gpt-6.2-sol,600,50,400,0
+codex-branches,2,2026-12-10,codex,gpt-6.2-sol,600,50,400,0
+codex-branches,2,2026-12-11,codex,gpt-6.2-sol,100,8,20,0
 gemini-plain,1,2026-12-10,agy,gemini-helium,400,40,0,0
 gemini-deleted,1,2026-12-10,agy,gemini-helium,100,10,0,0
 gemini-deleted,2,2026-12-10,agy,gemini-helium,100,10,0,0

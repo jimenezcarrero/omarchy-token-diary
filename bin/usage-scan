@@ -364,24 +364,32 @@ def typed(collectors, line):
 
 
 def codex_events(collectors, path):
-  """The threads a Codex session names, its own first, then {line: what tells its request from any other in them}: the
-  running total after it, which a copy has too. And whether all of it could be read."""
-  obj, threads, events = collectors.obj, [], {}
+  """The threads a Codex session names with their providers, its own first, then {line: what tells its request from any
+  other in them}: the running total after it, and the texts before it, as two branches can have answers of one size. A copy
+  has them too. And whether all of it could be read."""
+  obj, threads, events, said, at, before = collectors.obj, {}, {}, {}, 0, None
   def counts(usage): return [collectors.token_count(obj(usage).get(field)) for field in collectors._CODEX_USAGE_FIELDS]
   try:
     with collectors._codex_open(path) as handle:
       for n, line in enumerate(handle):
-        if not any(mark in line for mark in (b'"session_meta"', b'"token_count"', b'"token_usage_record"')): continue
+        if not any(mark in line for mark in (b'"session_meta"', b'"token_count"', b'"token_usage_record"', b'"user_message"', b'"agent_message"')): continue
         try: entry = obj(json.loads(line))
         except (ValueError, RecursionError): continue
         payload = obj(entry.get("payload"))
         if entry.get("type") == "session_meta":
-          if payload.get("id") and str(payload["id"]) not in threads: threads.append(str(payload["id"]))
-        elif entry.get("type") == "token_usage_record":
-          if any(counts(payload.get("thread_token_usage"))): events[n] = [str(payload.get("response_id") or ""), counts(payload["thread_token_usage"])]
+          if payload.get("id"): threads.setdefault(str(payload["id"]), str(payload.get("model_provider") or "openai").strip().lower())
+          continue
+        if payload.get("type") in ("user_message", "agent_message"):
+          said[payload["type"]] = str(payload.get("message"))
+          continue
+        if entry.get("type") == "token_usage_record": name, total, last = str(payload.get("response_id") or ""), counts(payload.get("thread_token_usage")), counts(payload.get("usage"))
         else:
           info = obj((obj(payload.get("payload")) if entry.get("type") == "response_item" else payload or entry).get("info"))
-          if any(counts(info.get("total_token_usage"))): events[n] = [counts(info["total_token_usage"]), counts(info.get("last_token_usage"))]
+          name, total, last = "", counts(info.get("total_token_usage")), counts(info.get("last_token_usage"))
+        # A notice of the limits repeats the last request, maybe after a new prompt.
+        if any(total) and [name, total, last] == before: events[n] = events[at]; continue
+        # The collector leaves out one whose time it can't trust, so that one is nobody's. Without a total its place tells.
+        if any(last) and (entry.get("timestamp") is None or collectors.local_day(entry["timestamp"])): events[n], at, before = [name, total, last, sorted(said.items()) if any(total) else len(events)], n, [name, total, last]
   except collectors._CODEX_READ_ERRORS: return threads, events, False
   return threads, events, True
 
@@ -390,12 +398,12 @@ def codex_copies(collectors, first, short):
   """{file: its copied requests}, for the sessions that have some. An older Codex began a branch with a copy of the original,
   dated the day of the branch. Each request stays with the session it was first counted in, which `first` remembers;
   the oldest file goes first, as a branch is younger than its original."""
-  found = {}
+  found, seen = {}, set()
   files = {path for name in ("sessions", "archived_sessions") for path in collectors._codex_rollout_files(collectors.codex_home() / name)}
   for path in sorted(files, key=lambda path: (path.name, str(path))):
     threads, events, whole = codex_events(collectors, path)
     if not threads: continue
-    own, lines, places = short(threads[0]), set(), {}
+    own, lines, places = short(next(iter(threads))), set(), {}
     for n, event in events.items():
       keys = [hashlib.sha256(json.dumps(["codex", thread, event]).encode("utf-8", "surrogatepass")).hexdigest()[:24] for thread in threads]
       if any(first.get(key, own) != own for key in keys):
@@ -403,6 +411,9 @@ def codex_copies(collectors, first, short):
         # Codex repeats the last total when only the limits changed, maybe long after the copy.
         places.setdefault(keys[0], n)
       else: first.update(dict.fromkeys(keys, own))
+    # Whose requests an unknown original's were, a local model's or Codex's, can't be told any more.
+    if not lines and events and len({*threads.values()}) > 1 and seen.isdisjoint([*threads][1:]): found[path] = {"lines": lines, "end": 0, "whole": False}
+    seen.update(threads)
     if lines: found[path] = {"lines": lines, "end": max(places.values()), "whole": whole}
   return found
 

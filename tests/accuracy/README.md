@@ -25,7 +25,7 @@ A program counts after every step and may keep what it saved from one step to th
 python3 tests/accuracy/accuracy.py
 ```
 
-It needs bubblewrap, as the plugin does, and Python 3.14 and `rg`, which Omarchy has. The result of this version: **24 of 24 right**.
+It needs bubblewrap, as the plugin does, and Python 3.14 and `rg`, which Omarchy has. The result of this version: **25 of 25 right**.
 
 The test and the plugin have the same author, so the plugin was corrected until it passed. That makes this a check that anyone can repeat, not an independent ranking.
 
@@ -50,5 +50,5 @@ Results from other programs are welcome as an issue, with the program's version.
 - **Prompts and sessions:** only tokens are compared.
 - **Cost:** prices change and programs choose them differently.
 - **Requests that no reply shows,** which only appear in Claude Code's running total.
-- **What was deleted before the first count.** A program can only count what it finds. OpenCode branches leave out what they share with a deleted original. Older Codex branches still hold it, but dated the day of the branch: this plugin counts it once, on that day.
+- **What was deleted before the first count.** A program can only count what it finds. OpenCode branches leave out what they share with a deleted original. Older Codex branches still hold it, but dated the day of the branch: this plugin counts it once, on that day, and says that the history is incomplete where the original used another provider.
 - **Days that a version of this plugin from before this test counted twice** stay as they are.

@@ -29,11 +29,11 @@ def replied(id, when, new, out, read=0, write=0, request=None, **more):
   usage = {"input_tokens": new, "output_tokens": out, "cache_read_input_tokens": read, "cache_creation_input_tokens": write}
   return {"type": "assistant", "uuid": "u" + id, "requestId": request or "r" + id, "timestamp": when, "message": {"id": "m" + id, "role": "assistant", "model": OPUS, "usage": usage}, **more}
 
-def codex(id, *requests, archived=False, packed=False, repeat=False, branch=None):
+def codex(id, *requests, archived=False, packed=False, repeat=False, branch=None, model=SOL, prompt="hello"):
   """Each request is (moment, input with its cached part, cached part, output). `branch` is what a Codex from before
   version 0.158 started a branch with: a copy of the original's lines, each with the moment of the branch."""
   day = requests[0][0][:10]; folder = "archived_sessions" if archived else "sessions/" + day.replace("-", "/")
-  lines, total = [("session_meta", {"id": id, "model_provider": "openai"}), ("turn_context", {"model": SOL}), ("event_msg", {"type": "user_message", "message": "hello"})], 0
+  lines, total = [("session_meta", {"id": id, "model_provider": "openai"}), ("turn_context", {"model": model}), ("event_msg", {"type": "user_message", "message": prompt})], 0
   lines = [{"type": kind, "payload": payload, "timestamp": requests[0][0]} for kind, payload in lines]
   if branch:
     copied, began = branch
@@ -117,6 +117,8 @@ def cases(first=FIRST):
   # once; and the original and the first branch go.
   a = codex("c1", *usual[:1]); b = codex("c2", (t("12:00:00", 2), 60, 10, 4), branch=(a, t("11:55:00", 2))); c = codex("c3", (t("13:00:00", 2), 8, 0, 1), branch=(b, t("13:00:00", 2)))
   out["codex-branch"] = [home(a), home(a, b), home(b), home(b, c), home(c)]
+  # Two branches of one original, with different questions and answers of the same size.
+  out["codex-branches"] = [home(a), home(a, b, codex("c4", (t("12:00:00", 2), 60, 10, 4), branch=(a, t("11:56:00", 2)), prompt="bye"))]
 
   out["gemini-plain"] = [home(gemini("g1", (t("10:00:00"), 100, 10), (t("10:05:00"), 200, 20)), gemini("g2", (t("10:00:00"), 100, 10)))]
   out["gemini-deleted"] = [home(gemini("g1", (t("10:00:00"), 100, 10))), home(gemini("g2", (t("10:00:00", 2), 1, 1)))]
