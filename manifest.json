@@ -110,7 +110,7 @@
         "type": "boolean",
         "label": "Count tokens once a day",
         "defaultValue": false,
-        "description": "Also when the usage page stays closed, so nothing is lost when an agent deletes its old sessions."
+        "description": "While the menu runs, also when the usage page stays closed. Agents delete their old sessions after a time."
       },
       {
         "key": "refreshIntervalSec",

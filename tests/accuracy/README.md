@@ -14,7 +14,7 @@ A program counts after every step and may keep what it saved from one step to th
 ## What counts as right
 
 - **Input** is what didn't come from the cache, **read** what did, **write** what was stored in it. **Output** includes thinking.
-- A request counts **once**, on the day it was made, however many files hold a copy of it.
+- A request counts **once**, on the day it was made, however many files hold a copy of it. A question asked aside in Claude Code (`claude-aside`) starts with a copy of the last reply that has the same message and tokens but another request id: that is one request too.
 - What was counted **stays** when its session is deleted.
 - The day is the one where the computer was when it was counted. The time zone of each step is in `steps.csv`; travelling moves nothing that was counted before.
 - The **agent** is the one whose service the request went to: `claude`, `codex`, `agy` (Gemini), `opencode` (OpenCode's own plans) or `local`.
@@ -25,7 +25,7 @@ A program counts after every step and may keep what it saved from one step to th
 python3 tests/accuracy/accuracy.py
 ```
 
-It needs bubblewrap, as the plugin does. The result of this version: **22 of 22 right**.
+It needs bubblewrap, as the plugin does, and Python 3.14 and `rg`, which Omarchy has. The result of this version: **22 of 22 right**.
 
 The test and the plugin have the same author, so the plugin was corrected until it passed. That makes this a check that anyone can repeat, not an independent ranking.
 
@@ -35,7 +35,7 @@ The test and the plugin have the same author, so the plugin was corrected until 
 python3 tests/accuracy/accuracy.py export some-new-folder
 ```
 
-For each line of `steps.csv` in that folder, in order, give the program that home, count, and write down the results in the form of `expected.csv`. Keep the program's own saved data between the steps of a case. If it only looks some days back, give a first day after the folder's name: `export some-new-folder 2027-02-01`.
+For each line of `steps.csv` in that folder, in order, put that home's files into one test home, count, and write down the results in the form of `expected.csv`. Replace the agents' files at each step, but keep the test home's path and the program's own saved data until the case ends. If it only looks some days back, give a first day after the folder's name: `export some-new-folder 2027-02-01`.
 
 ```bash
 python3 tests/accuracy/accuracy.py check results.csv
@@ -47,6 +47,7 @@ Results from other programs are welcome as an issue, with the program's version.
 
 ## What it doesn't cover
 
+- **Prompts and sessions:** only tokens are compared.
 - **Cost:** prices change and programs choose them differently.
 - **Requests that no reply shows,** which only appear in Claude Code's running total.
-- **Known to be wrong here:** sessions that Codex branched before its version 0.158, which can count twice; and an OpenCode branch whose original was deleted before the first count, which lacks the part they shared.
+- **Known to be wrong here:** older Codex sessions whose replies have no ids, seen in files from before its version 0.158, which can count twice when they were branched; and an OpenCode branch whose original was deleted before the first count, which lacks the part they shared. And days that a version of this plugin from before this test counted twice stay as they are.

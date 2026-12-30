@@ -23,8 +23,8 @@ for day, agent, model, tokens, *_ in page["rows"]: mine[agent, day] += sum(token
 known = {agent["id"]: agent for agent in page["agents"]}
 
 wrong = compared = 0
-# All four, also one the page found nothing of: that is what a form it can't read at all looks like.
-for name in ("claude", "codex", "agy", "local"):
+# All of them, also one the page found nothing of: that is what a form it can't read at all looks like.
+for name in ("claude", "codex", "agy", "opencode", "local"):
   if name in known and (known[name]["failed"] or not known[name]["complete"]):
     print(f"{name}: the page couldn't read everything")
     wrong += 1

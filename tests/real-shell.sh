@@ -30,7 +30,7 @@ wtype -k Left; sleep 0.2; wtype -k Left; sleep 0.2; for _ in {1..20}; do wtype -
 wtype -k Escape; sleep 0.3; wtype -k Escape; sleep 0.3; wtype -k Escape; sleep 0.3; wtype -k Escape; sleep 0.8; grim "$OUT/6-closed.png"
 # Counting once a day is off until its line in Customise is chosen, and then it counts with the page closed too.
 daily() { echo "DAILY $1: $(jq -c '[.bar.layout.right[] | .countDaily // false]' ~/.config/omarchy/shell.json) $(( $(jq .at ~/.local/state/agents-usage/claude.json) > $2 ))"; }
-call jimenezcarrero.agents-usage open; sleep 3; daily "at first" 0; jq -c '.at = 1' ~/.local/state/agents-usage/claude.json >"$OUT/at"; for f in ~/.local/state/agents-usage/{claude,codex,agy,opencode,local}.json; do [[ ! -e $f ]] || { jq -c '.at = 1' "$f" >"$OUT/at"; cp "$OUT/at" "$f"; }; done; rm -f "$OUT/at"
+call jimenezcarrero.agents-usage open; sleep 3; daily "at first" 0; jq -c '.at = 1' ~/.local/state/agents-usage/claude.json >"$OUT/at"; for f in ~/.local/state/agents-usage/{claude,codex,agy,opencode,local}.json; do [[ ! -e $f ]] || { jq -c '.at = 1' "$f" >"$OUT/at"; cp "$OUT/at" "$f"; }; done; rm -f "$OUT/at"; echo 1 >~/.local/state/agents-usage/lock
 wtype c; sleep 0.5; for _ in {1..14}; do wtype -k Down; done; wtype -k Up; sleep 0.3; grim "$OUT/9-daily.png"; daily "before the key" 1; wtype -k Return; sleep 4; grim "$OUT/9b-daily-on.png"; daily "after it" 1
 # Themes switched the way omarchy-theme-set does it, with the page open. THEMES="a b" to choose.
 [[ -z ${THEMES:-} ]] || { call jimenezcarrero.agents-usage open; sleep 1; wtype aaa; sleep 0.3; wtype ttt; sleep 0.5; }

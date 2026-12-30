@@ -72,7 +72,7 @@ omarchy-shell jimenezcarrero.agents-usage toggle
 
 **Customise,** the middle one of the three buttons at the top right, chooses the sections and columns and their order.
 
-**Count once a day** is also there, and off at first. Agents delete their old sessions, Claude Code after 30 days, and what was never counted is then lost. With this on, the menu counts once a day even if you never open the page.
+**Count once a day** is also there, and off at first. Agents delete their old sessions, Claude Code after 30 days unless you tell it otherwise, and what was never counted is then lost. With this on, the menu looks once an hour, while the bar runs, whether a day has passed since the last count, and counts then even if you never open the page. If a count fails it tries again some hours later.
 
 ## Prices
 
