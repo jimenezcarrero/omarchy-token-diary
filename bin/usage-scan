@@ -9,7 +9,7 @@
 Only the state folder is written, and only with times, model names, counts, time zones, and short hashes of the ids of
 sessions, replies and prompts, so each counts once. The collectors' own cache is thrown away with the sandbox.
 """
-import datetime, fcntl, hashlib, importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, time
+import datetime, fcntl, hashlib, importlib.machinery, importlib.util, json, os, re, select, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -455,14 +455,15 @@ def long_requests(collectors, path, copies=None):
 
 def prompt_only_days(collectors, module, known, add):
   """Days whose sessions Claude Code has deleted still have their prompts in its history: counted with no tokens."""
-  try: lines = (collectors.claude_code_dir() / "history.jsonl").read_text(errors="replace").splitlines()
+  try: history = open(collectors.claude_code_dir() / "history.jsonl", errors="replace")
   except OSError: return
-  for line in lines:
-    try:
-      entry = json.loads(line)
-      day = collectors.local_day(entry["timestamp"])
-    except (ValueError, KeyError, TypeError): continue
-    if day and day not in known and module.history_prompt(entry.get("display")): add(day, entry.get("sessionId"))
+  with history:
+    for line in history:
+      try:
+        entry = json.loads(line)
+        day = collectors.local_day(entry["timestamp"])
+      except (ValueError, KeyError, TypeError): continue
+      if day and day not in known and module.history_prompt(entry.get("display")): add(day, entry.get("sessionId"))
 
 
 # ---------------------------------------------------------------- history
@@ -564,8 +565,10 @@ def saved_history(agent):
 
 
 def write(path, value):
+  """Saves in one step. The part is always a new file, never one that a link leads to."""
   part = path.with_suffix(".part")
-  with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle: json.dump(value, handle, separators=(",", ":"))
+  part.unlink(missing_ok=True)
+  with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as handle: json.dump(value, handle, separators=(",", ":"))
   os.replace(part, path)
 
 
@@ -586,6 +589,23 @@ def sandboxed(agent):
     "/usr/bin/python3", str(Path(__file__).resolve()), "--agent", agent]
 
 
+def printed(process, seconds=120, most=64 * 2**20):
+  """What a count prints, for so long and so many bytes. 500 MB of sessions print less than 1 MB."""
+  end, text = time.monotonic() + seconds, bytearray()
+  def left():
+    rest = end - time.monotonic()
+    if rest <= 0: raise subprocess.TimeoutExpired(process.args, seconds)
+    return rest
+  while True:
+    if not select.select([process.stdout], [], [], left())[0]: continue
+    more = os.read(process.stdout.fileno(), 2**16)
+    if not more: break
+    text += more
+    if len(text) > most: raise ValueError("the count printed too much")
+  if process.wait(left()): raise ValueError("the count failed")
+  return bytes(text)
+
+
 def scan_all():
   if not shutil.which("bwrap"): return {agent: "failed" for agent in AGENTS}
   running, problems = {}, {}
@@ -599,16 +619,17 @@ def scan_all():
     with tempfile.TemporaryFile("w+") as known:
       json.dump({name: saved[name] for name in ("zones", "kept", "first")}, known)
       known.seek(0)
-      running[agent] = saved, subprocess.Popen(sandboxed(agent), stdin=known, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+      running[agent] = saved, subprocess.Popen(sandboxed(agent), stdin=known, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
   for agent, (saved, process) in running.items():
     try:
-      scan = json.loads(process.communicate(timeout=120)[0])
-      if process.returncode: raise ValueError
+      scan = json.loads(printed(process))
       if scan["kept"]: write(STATE / "replies.json", {"version": 2, **scan["kept"]})
       write(STATE / f"{agent}.json", {"version": 2, "days": merge(saved["days"], scan), "counted": scan["counted"], "complete": scan["complete"], "at": int(time.time()), "zones": saved["zones"], "first": scan["first"]})
     except (ValueError, OSError, subprocess.TimeoutExpired):
       process.kill()
+      process.wait()
       problems[agent] = "failed"
+    finally: process.stdout.close()
   return problems
 
 
@@ -664,7 +685,8 @@ def main():
   STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
   if sys.argv[1:] == ["--saved"]: return print(json.dumps(page({}), separators=(",", ":")))
   daily = sys.argv[1:] == ["--daily"]
-  with open(STATE / "lock", "a+") as lock:
+  with open(os.open(STATE / "lock", os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600), "a+") as lock:
+    if os.fstat(lock.fileno()).st_nlink != 1: raise SystemExit("the lock file is linked to another")
     # One that is counting now is as good as this one.
     try: fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if daily else 0))
     except BlockingIOError: return

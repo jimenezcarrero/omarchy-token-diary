@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """The counting script's own logic: prices, long requests, and what a new scan may replace."""
-import contextlib, importlib.machinery, importlib.util, io, json, os, sys, tempfile
+import contextlib, importlib.machinery, importlib.util, io, json, os, subprocess, sys, tempfile
 sys.dont_write_bytecode = True
 os.environ["USAGE_STATE"] = tempfile.mkdtemp()
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../bin/usage-scan")
@@ -106,4 +106,26 @@ price = {"input": 1, "output": 1, "read": 1, "long": {"input": 3, "output": 1, "
 assert scan.long_extra(price, [10**6] * 3 + [0] + [10**6] * 3 + [0]) == [2, 0, 0, 0] and scan.long_extra(None, [1] * 8) == [0, 0, 0, 0]
 price["long"] = {"input": 3, "output": 1.5, "read": 1.25}
 assert scan.long_extra(price, [0, 0, 0, 0] + [10**6] * 3 + [0]) == [2, 0.5, 0.25, 0]
+
+# A link left where a file is saved or locked is never followed.
+other = scan.STATE / "other"; other.write_text("mine")
+scan.STATE.joinpath("codex.part").symlink_to(other)
+scan.write(scan.STATE / "codex.json", {"a": 1})
+assert other.read_text() == "mine" and scan.STATE.joinpath("codex.json").read_text() == '{"a":1}' and not scan.STATE.joinpath("codex.json").is_symlink()
+for link in (os.symlink, os.link):
+  scan.STATE.joinpath("lock").unlink(missing_ok=True); link(other, scan.STATE / "lock")
+  subprocess.run([sys.executable, path, "--daily"], env={**os.environ, "USAGE_STATE": str(scan.STATE)}, capture_output=True, timeout=60)
+  assert other.read_text() == "mine"
+
+# What a count prints is read up to a size and for a time, and only if it ended well.
+def printed(code, **limits):
+  process = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE)
+  try: return scan.printed(process, **limits)
+  except (ValueError, subprocess.TimeoutExpired) as stop: return type(stop)
+  finally: process.kill(); process.wait(); process.stdout.close()
+assert printed("print('x' * 200000, end='')") == b"x" * 200000 and printed("print(1); raise SystemExit(1)") is ValueError
+assert printed("print('x' * 99, end='')", most=99) == b"x" * 99 and printed("print('x' * 100, end='')", most=99) is ValueError
+assert printed("import os, time; os.close(1); time.sleep(30)", seconds=0.5) is subprocess.TimeoutExpired
+assert printed("import os, time; os.close(1); time.sleep(0.6)", seconds=0.3) is printed("while True: print('x' * 1000)", seconds=0.3, most=2**40) is subprocess.TimeoutExpired
+assert printed("while True: print('x' * 1000)", most=100000) is ValueError and printed("import time; print(1, flush=True); time.sleep(30)", seconds=0.5) is subprocess.TimeoutExpired
 print("ok")
